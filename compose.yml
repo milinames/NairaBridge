@@ -1,0 +1,29 @@
+services:
+  nairabridge:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: "4173"
+      NAIRABRIDGE_DB_PATH: /app/data/nairabridge.sqlite
+    ports:
+      - "127.0.0.1:4173:4173"
+    volumes:
+      - nairabridge_data:/app/data
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:4173/api/status').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  nairabridge_data:
