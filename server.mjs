@@ -126,6 +126,16 @@ const invoices = new Map();
 const invoiceTokens = new Map();
 const inFlightCheckoutAttempts = new Map();
 const store = new SQLiteStore(storagePath);
+const PAYMENT_MONITOR_INTERVAL_MS = 15_000;
+const PAYMENT_MONITOR_BATCH_SIZE = 1;
+const paymentMonitorState = {
+  timer: null,
+  running: false,
+  cursor: 0,
+  lastRunAt: null,
+  lastError: null,
+};
+const verificationInFlight = new Map();
 
 function errorClass(error) {
   const detail = String(error?.stderr || error?.message || "").toLowerCase();
@@ -871,7 +881,7 @@ async function paymentCandidates(intent) {
   return [...signatures.entries()].slice(0, 24);
 }
 
-async function verifyPayment(intent, signature = "") {
+async function verifyPaymentCore(intent, signature = "") {
   if (intent.status === "confirmed" && intent.transactionSignature) return intent;
   const candidates = signature ? [[signature, "signature"]] : await paymentCandidates(intent);
   for (const [candidate, matchedBy] of candidates) {
@@ -888,6 +898,61 @@ async function verifyPayment(intent, signature = "") {
     break;
   }
   return intent;
+}
+
+async function verifyPayment(intent, signature = "") {
+  const existing = verificationInFlight.get(intent.id);
+  if (existing) return existing;
+  const operation = verifyPaymentCore(intent, signature);
+  verificationInFlight.set(intent.id, operation);
+  try {
+    return await operation;
+  } finally {
+    if (verificationInFlight.get(intent.id) === operation) verificationInFlight.delete(intent.id);
+  }
+}
+
+function outstandingGenuineIntents() {
+  return [...paymentIntents.values()]
+    .filter((intent) => intent.environment !== "demo"
+      && intent.status === "awaiting_payment"
+      && invoices.get(intent.invoiceId)?.demo !== true)
+    .sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt));
+}
+
+async function monitorOutstandingPayments() {
+  if (paymentMonitorState.running) return;
+  paymentMonitorState.running = true;
+  paymentMonitorState.lastRunAt = new Date().toISOString();
+  paymentMonitorState.lastError = null;
+  try {
+    const candidates = outstandingGenuineIntents();
+    if (candidates.length === 0) return;
+    const start = paymentMonitorState.cursor % candidates.length;
+    const selected = Array.from({ length: Math.min(PAYMENT_MONITOR_BATCH_SIZE, candidates.length) }, (_, index) => candidates[(start + index) % candidates.length]);
+    paymentMonitorState.cursor = (start + selected.length) % candidates.length;
+    for (const intent of selected) {
+      try {
+        await verifyPayment(intent);
+        await persistIntent(intent);
+        await updateInvoiceFromIntent(intent, "background_payment_status");
+      } catch (error) {
+        paymentMonitorState.lastError = errorClass(error);
+        logFailure("payment_monitor", error, `intent=${intent.id}`);
+      }
+    }
+  } finally {
+    paymentMonitorState.running = false;
+  }
+}
+
+function startPaymentMonitor() {
+  if (paymentMonitorState.timer) return;
+  paymentMonitorState.timer = setInterval(() => {
+    void monitorOutstandingPayments();
+  }, PAYMENT_MONITOR_INTERVAL_MS);
+  paymentMonitorState.timer.unref?.();
+  void monitorOutstandingPayments();
 }
 
 function simulatedDemo(scenario) {
@@ -1149,13 +1214,15 @@ async function sendInvoiceEmail(invoice) {
   if (!configured) return { configured: false, delivered: false, provider: null, reason: "Live email delivery is not configured; the shareable link and simulated inbox are available." };
   const html = `<div style="font-family:Arial,sans-serif;color:#17231d;max-width:560px;margin:auto"><p style="letter-spacing:.12em;text-transform:uppercase;color:#5d7566;font-size:12px">NairaBridge invoice</p><h1 style="font-size:28px;margin:0 0 16px">${htmlEscape(invoice.merchantName)} sent you an invoice</h1><p style="font-size:16px;line-height:1.6">Hi ${htmlEscape(invoice.customerName)}, please review your invoice for <strong>${htmlEscape(invoice.description)}</strong>.</p><div style="background:#f0f5ef;border-radius:12px;padding:20px;margin:24px 0"><p style="margin:0 0 8px;color:#5d7566;font-size:12px;text-transform:uppercase;letter-spacing:.1em">Amount due</p><strong style="font-size:26px">₦${Math.round(invoice.amountNgn).toLocaleString("en-NG")}</strong><p style="margin:12px 0 0;color:#5d7566">Invoice ${htmlEscape(invoice.invoiceNumber)}</p></div><a href="${htmlEscape(invoice.shareLink)}" style="display:inline-block;background:#173d2a;color:white;text-decoration:none;padding:14px 20px;border-radius:8px;font-weight:bold">View &amp; Pay Invoice</a><p style="font-size:13px;color:#6b7b70;line-height:1.5;margin-top:28px">NairaBridge keeps the price in naira and verifies crypto payment on Solana. Never share your wallet keys.</p></div>`;
   try {
-    await fetchJson("https://api.resend.com/emails", {
+    const response = await fetchJson("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${emailApiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({ from: emailFrom, to: [invoice.customerEmail], subject: `Invoice ${invoice.invoiceNumber} from ${invoice.merchantName}`, html }),
     }, 15_000);
-    console.log(`[email] invoice=${invoice.invoiceNumber} provider=resend status=delivered`);
-    return { configured: true, delivered: true, provider: "resend", reason: "Invoice email sent." };
+    const messageId = typeof response?.id === "string" ? response.id : "";
+    if (!messageId) throw new Error("Resend response did not include a message ID");
+    console.log(`[email] invoice=${invoice.invoiceNumber} provider=resend status=accepted message_id=${messageId}`);
+    return { configured: true, delivered: true, provider: "resend", messageId, reason: "Resend accepted the invoice email." };
   } catch (error) {
     logFailure("email", error, `invoice=${invoice.invoiceNumber} provider=resend`);
     return { configured: true, delivered: false, provider: "resend", reason: "The email provider did not accept the message. The shareable link remains available." };
@@ -1186,7 +1253,7 @@ async function handleSendInvoice(req, res, invoiceId) {
   invoice.sentAt = invoice.sentAt || new Date().toISOString();
   if (invoice.status === "pending") invoice.status = "sent";
   await persistInvoice(invoice);
-  await store.event(invoice.id, email.delivered ? "invoice_email_sent" : "invoice_link_shared", invoice.status, { provider: email.provider, delivered: email.delivered });
+  await store.event(invoice.id, email.delivered ? "invoice_email_sent" : "invoice_link_shared", invoice.status, { provider: email.provider, delivered: email.delivered, messageId: email.messageId || null });
   return json(res, 200, { invoice: invoicePublic(invoice), shareLink: invoice.shareLink, email });
 }
 
@@ -1480,7 +1547,7 @@ async function serveStatic(req, res, url) {
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
-    if (req.method === "GET" && url.pathname === "/api/status") return json(res, 200, { environment: paymentEnvironment, coingecko: { configured: Boolean(coinGeckoKey), tier: coinGeckoTier }, ai: { configured: modelCandidates().length > 0, preferred: geminiPreferred, fallbacks: modelCandidates().slice(1).map((model) => model.model) }, solana: await solanaStatus(), email: { configured: emailProvider === "resend" && Boolean(emailApiKey) && Boolean(emailFrom) }, storage: { type: "sqlite", pathConfigured: Boolean(storagePath) } });
+    if (req.method === "GET" && url.pathname === "/api/status") return json(res, 200, { environment: paymentEnvironment, coingecko: { configured: Boolean(coinGeckoKey), tier: coinGeckoTier }, ai: { configured: modelCandidates().length > 0, preferred: geminiPreferred, fallbacks: modelCandidates().slice(1).map((model) => model.model) }, solana: await solanaStatus(), email: { configured: emailProvider === "resend" && Boolean(emailApiKey) && Boolean(emailFrom) }, storage: { type: "sqlite", pathConfigured: Boolean(storagePath) }, paymentMonitoring: { enabled: true, intervalSeconds: PAYMENT_MONITOR_INTERVAL_MS / 1000, batchSize: PAYMENT_MONITOR_BATCH_SIZE, running: paymentMonitorState.running, outstandingIntents: outstandingGenuineIntents().length, lastRunAt: paymentMonitorState.lastRunAt, lastError: paymentMonitorState.lastError } });
     if (req.method === "GET" && url.pathname === "/api/auth/status") return handleAuthStatus(req, res);
     if (req.method === "POST" && url.pathname === "/api/auth/login") return await handleAuthLogin(req, res);
     if (req.method === "POST" && url.pathname === "/api/auth/logout") return handleAuthLogout(req, res);
@@ -1508,6 +1575,7 @@ const server = http.createServer(async (req, res) => {
 try {
   await store.init();
   await restorePersistentState();
+  startPaymentMonitor();
   server.listen(PORT, () => console.log(`NairaBridge running at http://localhost:${PORT} environment=${paymentEnvironment}`));
 } catch (error) {
   logFailure("storage_startup", error);

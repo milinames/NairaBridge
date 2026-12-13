@@ -59,13 +59,14 @@ If every configured model fails, the app returns an explicit unavailable assessm
 - Each crypto intent creates a unique base58 reference and a Solana Pay transfer URL. The QR is generated locally from that URL.
 - Native SOL transfers are matched by system transfer instructions. SPL token payments are matched by the allowlisted mint and positive token-account balance delta owned by the merchant.
 - Verification requires a finalized transaction with no RPC-reported error.
+- A single backend monitor checks persisted outstanding genuine intents every 15 seconds, one intent per cycle, and resumes them after restart. Browser checkout polling remains a prompt status update, not the only detection path.
 - Reference matching is preferred; ordinary transfers can be fallback-matched only when recipient, token, amount, finality, and invoice uniqueness agree. Ambiguous transfers are held for review instead of being assigned automatically.
 - Underpayments, late payments, duplicate signatures, and ambiguous transfers are surfaced as non-confirmed states. Duplicate signatures remain protected after restart by a durable unique index.
 - No wallet connection, private-key handling, custody, signing, swap execution, refund execution, or SOL-to-stablecoin conversion is included. Bank transfer remains a labelled demonstration option. Any actual conversion after receiving SOL is outside this MVP.
 
 ## Invoice lifecycle and storage
 
-Creating an invoice stores the merchant, customer, description, NGN amount, unique invoice number, share token, quote snapshot, AI decision, per-payment-method expiry, and timestamped history in SQLite. **Send invoice** marks it sent and attempts Resend only when `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, and `EMAIL_FROM` are configured. Without those credentials, the UI explicitly says that live email is unavailable while the share link and simulated inbox remain usable. The customer can refresh an expired shared quote; the selected payment method's expiry is enforced again on the server.
+Creating an invoice stores the merchant, customer, description, NGN amount, unique invoice number, share token, quote snapshot, AI decision, per-payment-method expiry, and timestamped history in SQLite. **Send invoice** marks it sent and attempts Resend only when `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, and `EMAIL_FROM` are configured. A successful Resend response must include a provider message ID; failures leave the shareable link available and are reported as link-only delivery. The customer can refresh an expired shared quote; the selected payment method's expiry is enforced again on the server.
 
 The customer opens the same shared checkout, creates a persisted payment intent, and receives a receipt only after the appropriate verification path. Demo payment can update only demo invoices. Devnet/mainnet invoices cannot be marked paid by the simulation endpoint. The merchant **Invoices** view reads from SQLite, so status survives application restarts. Checkout and payment-intent requests carry durable idempotency keys, so rapid clicks and retried network requests reuse the same invoice or intent.
 
@@ -125,9 +126,9 @@ The listing permits individual and team entries, but it does not explicitly say 
 
 ## Environment
 
-See [.env.example](.env.example) for `PAYMENT_ENV`, `PUBLIC_BASE_URL`, SQLite path, `NAIRABRIDGE_ADMIN_PASSWORD`, CoinGecko, Gemini, Solana, optional Resend, and devnet mint settings. The real `.env` and `ai-models.local.yaml` stay local and ignored by Git. The current local setup has CoinGecko, a Solana receiving address, and Gemini model configuration available; live transactional email is not configured.
+See [.env.example](.env.example) for `PAYMENT_ENV`, `PUBLIC_BASE_URL`, SQLite path, `NAIRABRIDGE_ADMIN_PASSWORD`, CoinGecko, Gemini, Solana, optional Resend, and devnet mint settings. The real `.env` and `ai-models.local.yaml` stay local and ignored by Git. The current local setup has CoinGecko, a Solana receiving address, Gemini model configuration, and Resend sender settings available; a genuine email send acceptance test remains pending a recipient address.
 
-For deployment, set `PAYMENT_ENV=mainnet`, a persistent `NAIRABRIDGE_DB_PATH`, a public `PUBLIC_BASE_URL`, a strong `NAIRABRIDGE_ADMIN_PASSWORD`, a production Solana RPC endpoint, the merchant receiving address, the CoinGecko credential, and an independently authorized Gemini credential. Configure Resend only if genuine email delivery is desired. No billing or paid service is enabled by the application.
+For deployment, set `PAYMENT_ENV=mainnet`, a persistent `NAIRABRIDGE_DB_PATH`, a public `PUBLIC_BASE_URL`, a strong `NAIRABRIDGE_ADMIN_PASSWORD`, a production Solana RPC endpoint, the merchant receiving address, the CoinGecko credential, and an independently authorized Gemini credential. For genuine email delivery, set `EMAIL_PROVIDER=resend`, preserve the Resend API key, and set `EMAIL_FROM` to the verified sender address. No billing or paid service is enabled by the application.
 
 ## Docker deployment preparation
 
