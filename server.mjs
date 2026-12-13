@@ -1,6 +1,6 @@
 import http from "node:http";
 import { readFile, stat, access } from "node:fs/promises";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import QRCode from "qrcode";
@@ -103,6 +103,9 @@ const emailProvider = valueOf("EMAIL_PROVIDER", "").toLowerCase();
 const emailApiKey = valueOf("RESEND_API_KEY");
 const emailFrom = valueOf("EMAIL_FROM");
 const storagePath = valueOf("NAIRABRIDGE_DB_PATH", join(ROOT, "data", "nairabridge.sqlite"));
+const adminPassword = valueOf("NAIRABRIDGE_ADMIN_PASSWORD");
+const merchantSessions = new Map();
+const merchantSessionTtlMs = 8 * 60 * 60 * 1000;
 
 const SOLANA_TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 const defaultUsdtMint = solanaNetwork === "devnet" ? "" : "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB";
@@ -608,16 +611,16 @@ function quoteMethods(amountNgn, snapshot, assessment) {
 
 function activityLog(snapshot, assessment) {
   const rows = [
-    { label: "Market conditions assessed", detail: snapshot.simulated ? "Scenario data loaded for the judge demo." : "CoinGecko price, change and history data checked." },
-    { label: "Payment options evaluated", detail: "USDT, USDC and SOL compared against the invoice value." },
+    { label: "Market checked", detail: snapshot.simulated ? "A clearly labelled demo scenario was loaded." : "Current CoinGecko price and market context checked." },
+    { label: "Payment choices reviewed", detail: "USDT, USDC and SOL were compared with this naira invoice." },
   ];
   if (assessment?.available) {
     const sol = assessment.options.SOL;
-    if (sol.status === "restricted") rows.push({ label: "SOL quote tightened", detail: `Validity set to ${sol.quoteValiditySeconds} seconds due to market risk.` });
-    else rows.push({ label: "SOL quote window set", detail: `${sol.quoteValiditySeconds}-second quote window selected.` });
-    rows.push({ label: "Settlement preference selected", detail: `Agent recommends ${assessment.settlementPreference} as the stablecoin preference; conversion is outside this MVP.` });
+    if (sol.status === "restricted") rows.push({ label: "SOL paused", detail: "SOL is unavailable for this quote because the market looks less stable." });
+    else rows.push({ label: "SOL quote ready", detail: `${sol.quoteValiditySeconds}-second quote window selected.` });
+    rows.push({ label: "Stablecoin option selected", detail: `${assessment.settlementPreference} has the steadier quote preference for this market read.` });
   } else {
-    rows.push({ label: "Crypto options paused", detail: "AI assessment is unavailable, so no market-driven crypto quote was issued." });
+    rows.push({ label: "Crypto options paused", detail: "Payment safety could not complete a market check, so crypto quotes were not issued." });
   }
   return rows;
 }
@@ -833,12 +836,78 @@ function requestOrigin(req) {
   return configuredPublicBaseUrl || `http://${req.headers.host || `localhost:${PORT}`}`;
 }
 
+function parseCookies(req) {
+  return Object.fromEntries(String(req.headers.cookie || "").split(";").map((part) => {
+    const index = part.indexOf("=");
+    if (index < 0) return ["", ""];
+    return [part.slice(0, index).trim(), decodeURIComponent(part.slice(index + 1).trim())];
+  }).filter(([key]) => key));
+}
+
+function secureRequest(req) {
+  return req.headers["x-forwarded-proto"] === "https" || publicBaseUrl.startsWith("https://");
+}
+
+function sessionCookie(token, req, maxAge = Math.floor(merchantSessionTtlMs / 1000)) {
+  return `nairabridge_session=${encodeURIComponent(token)}; Max-Age=${maxAge}; Path=/; HttpOnly; SameSite=Lax${secureRequest(req) ? "; Secure" : ""}`;
+}
+
+function merchantSession(req) {
+  const token = parseCookies(req).nairabridge_session;
+  const session = token ? merchantSessions.get(token) : null;
+  if (!session || session.expiresAt <= Date.now()) {
+    if (token) merchantSessions.delete(token);
+    return null;
+  }
+  return session;
+}
+
+function passwordMatches(candidate) {
+  if (!adminPassword || typeof candidate !== "string") return false;
+  const expected = Buffer.from(adminPassword);
+  const provided = Buffer.from(candidate);
+  return expected.length === provided.length && timingSafeEqual(expected, provided);
+}
+
+function requireMerchant(req, res) {
+  if (!adminPassword) {
+    json(res, 503, { code: "MERCHANT_AUTH_NOT_CONFIGURED", error: "Merchant access is not configured on this deployment." });
+    return false;
+  }
+  if (!merchantSession(req)) {
+    json(res, 401, { code: "AUTH_REQUIRED", error: "Merchant sign-in required." });
+    return false;
+  }
+  return true;
+}
+
+function handleAuthStatus(req, res) {
+  return json(res, 200, { configured: Boolean(adminPassword), authenticated: Boolean(merchantSession(req)) });
+}
+
+async function handleAuthLogin(req, res) {
+  if (!adminPassword) return json(res, 503, { code: "MERCHANT_AUTH_NOT_CONFIGURED", error: "Merchant access is not configured on this deployment." });
+  const body = await readBody(req);
+  if (!passwordMatches(String(body.password || ""))) return json(res, 401, { code: "AUTH_INVALID", error: "That merchant password is not correct." });
+  const token = randomBytes(32).toString("base64url");
+  merchantSessions.set(token, { createdAt: Date.now(), expiresAt: Date.now() + merchantSessionTtlMs });
+  res.setHeader("Set-Cookie", sessionCookie(token, req));
+  return json(res, 200, { authenticated: true });
+}
+
+function handleAuthLogout(req, res) {
+  const token = parseCookies(req).nairabridge_session;
+  if (token) merchantSessions.delete(token);
+  res.setHeader("Set-Cookie", sessionCookie("", req, 0));
+  return json(res, 200, { authenticated: false });
+}
+
 function invoiceNumber() {
   const date = new Date().toISOString().slice(0, 10).replaceAll("-", "");
   return `NB-${date}-${randomBytes(4).toString("hex").toUpperCase()}`;
 }
 
-async function createInvoiceQuote(body, { demo = false, origin = publicBaseUrl } = {}) {
+async function createInvoiceQuote(body, { demo = false, origin = publicBaseUrl, existingInvoice = null } = {}) {
   const simulated = demo || paymentEnvironment === "demo";
   const amountNgn = Number(body.amountNgn);
   if (!Number.isFinite(amountNgn) || amountNgn <= 0 || amountNgn > 100_000_000) {
@@ -869,7 +938,14 @@ async function createInvoiceQuote(body, { demo = false, origin = publicBaseUrl }
   const assessedValidity = assessment.available ? Math.min(...Object.values(assessment.options).map((option) => option.quoteValiditySeconds)) : null;
   const validity = simulated && assessedValidity ? Math.max(300, assessedValidity) : assessedValidity;
   const createdAt = new Date().toISOString();
-  const invoice = {
+  const overallExpiresAt = validity ? new Date(Date.parse(createdAt) + validity * 1000).toISOString() : null;
+  const methodsWithExpiry = methods.map((method) => ({
+    ...method,
+    expiresAt: method.quoteValiditySeconds
+      ? new Date(Date.parse(createdAt) + (simulated ? Math.max(300, method.quoteValiditySeconds) : method.quoteValiditySeconds) * 1000).toISOString()
+      : overallExpiresAt,
+  }));
+  const invoice = existingInvoice || {
     id: `inv_${randomUUID()}`,
     invoiceNumber: invoiceNumber(),
     shareToken: randomBytes(18).toString("base64url"),
@@ -889,6 +965,12 @@ async function createInvoiceQuote(body, { demo = false, origin = publicBaseUrl }
     paidAt: null,
     paidIntentId: null,
   };
+  if (existingInvoice) {
+    invoice.quoteId = quoteId;
+    invoice.quote = null;
+    invoice.updatedAt = createdAt;
+    invoice.status = invoice.status === "paid" ? "paid" : invoice.sentAt ? "sent" : "pending";
+  }
   invoice.shareLink = `${origin.replace(/\/$/, "")}/?invoice=${encodeURIComponent(invoice.shareToken)}`;
   const quote = {
     quoteId,
@@ -896,13 +978,14 @@ async function createInvoiceQuote(body, { demo = false, origin = publicBaseUrl }
     invoiceNumber: invoice.invoiceNumber,
     environment: simulated ? "demo" : paymentEnvironment,
     createdAt,
-    expiresAt: validity ? new Date(Date.now() + validity * 1000).toISOString() : null,
+    expiresAt: overallExpiresAt,
+    assessmentExpiresAt: new Date(Date.parse(createdAt) + 60_000).toISOString(),
     merchant: { name: merchantName, customer: customerName, description },
     amountNgn,
     source: snapshot.source,
     snapshot,
     assessment,
-    methods,
+    methods: methodsWithExpiry,
     activity: activityLog(snapshot, assessment),
     invoice: invoicePublic(invoice),
   };
@@ -911,11 +994,12 @@ async function createInvoiceQuote(body, { demo = false, origin = publicBaseUrl }
   invoices.set(invoice.id, invoice);
   invoiceTokens.set(invoice.shareToken, invoice.id);
   await persistInvoice(invoice);
-  await store.event(invoice.id, "invoice_created", invoice.status, { invoiceNumber: invoice.invoiceNumber, demo: simulated });
+  await store.event(invoice.id, existingInvoice ? "quote_refreshed" : "invoice_created", invoice.status, { invoiceNumber: invoice.invoiceNumber, demo: simulated });
   return { invoice, quote };
 }
 
 async function handleQuote(req, res) {
+  if (!requireMerchant(req, res)) return;
   const body = await readBody(req);
   try {
     const { quote } = await createInvoiceQuote(body, { origin: requestOrigin(req) });
@@ -926,7 +1010,20 @@ async function handleQuote(req, res) {
 }
 
 function customerQuote(quote, invoice) {
-  return { ...quote, invoice: invoicePublic(invoice, { customer: true }) };
+  const safeAssessment = quote.assessment ? {
+    available: Boolean(quote.assessment.available),
+    summary: quote.assessment.available ? "Payment choices checked against current market data." : "Payment choices are temporarily paused.",
+    settlementPreference: quote.assessment.settlementPreference || null,
+  } : { available: false, summary: "Payment choices are temporarily paused.", settlementPreference: null };
+  return {
+    ...quote,
+    assessment: safeAssessment,
+    methods: (quote.methods || []).map((method) => ({
+      ...method,
+      note: method.available ? "Quote protected for this payment." : "Not available for this quote.",
+    })),
+    invoice: invoicePublic(invoice, { customer: true }),
+  };
 }
 
 function htmlEscape(value) {
@@ -951,7 +1048,8 @@ async function sendInvoiceEmail(invoice) {
   }
 }
 
-async function handleInvoices(res) {
+async function handleInvoices(req, res) {
+  if (!requireMerchant(req, res)) return;
   const rows = [...invoices.values()].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   return json(res, 200, { invoices: rows.map((invoice) => invoicePublic(invoice)) });
 }
@@ -967,6 +1065,7 @@ async function handleSharedInvoice(url, res) {
 }
 
 async function handleSendInvoice(req, res, invoiceId) {
+  if (!requireMerchant(req, res)) return;
   const invoice = invoices.get(invoiceId);
   if (!invoice) return json(res, 404, { error: "Invoice not found." });
   const email = await sendInvoiceEmail(invoice);
@@ -975,6 +1074,45 @@ async function handleSendInvoice(req, res, invoiceId) {
   await persistInvoice(invoice);
   await store.event(invoice.id, email.delivered ? "invoice_email_sent" : "invoice_link_shared", invoice.status, { provider: email.provider, delivered: email.delivered });
   return json(res, 200, { invoice: invoicePublic(invoice), shareLink: invoice.shareLink, email });
+}
+
+async function handleRefreshSharedInvoice(req, res, token) {
+  const invoiceId = invoiceTokens.get(token);
+  const invoice = invoiceId ? invoices.get(invoiceId) : null;
+  if (!invoice) return json(res, 404, { error: "This invoice link is invalid or has expired." });
+  if (invoice.status === "paid") return json(res, 409, { error: "This invoice is already paid." });
+  try {
+    const { invoice: refreshed, quote } = await createInvoiceQuote({
+      businessName: invoice.merchantName,
+      customerName: invoice.customerName,
+      customerEmail: invoice.customerEmail,
+      description: invoice.description,
+      amountNgn: invoice.amountNgn,
+    }, { demo: invoice.demo, origin: requestOrigin(req), existingInvoice: invoice });
+    return json(res, 200, { simulated: refreshed.demo, invoice: invoicePublic(refreshed, { customer: true }), quote: customerQuote(quote, refreshed) });
+  } catch (error) {
+    return json(res, error.status || 503, { error: error.message || "This invoice quote could not be refreshed." });
+  }
+}
+
+async function handleDemoShopQuote(req, res) {
+  const body = await readBody(req);
+  try {
+    const { invoice, quote } = await createInvoiceQuote({
+      businessName: "Kora Market",
+      customerName: String(body.customerName || "Demo Shopper"),
+      customerEmail: "demo.shopper@example.test",
+      description: String(body.description || "Sample Nigerian storefront order"),
+      amountNgn: body.amountNgn,
+    }, { demo: true, origin: requestOrigin(req) });
+    invoice.sentAt = invoice.sentAt || new Date().toISOString();
+    invoice.status = "sent";
+    await persistInvoice(invoice);
+    await store.event(invoice.id, "demo_shop_order_created", invoice.status, { simulated: true });
+    return json(res, 200, { simulated: true, invoice: invoicePublic(invoice, { customer: true }), quote: customerQuote(quote, invoice) });
+  } catch (error) {
+    return json(res, error.status || 503, { error: error.message || "The shop demo is unavailable." });
+  }
 }
 
 async function seedDemoInbox() {
@@ -1040,7 +1178,8 @@ async function handlePaymentIntent(req, res) {
   if (!quote) return json(res, 404, { error: "This quote is no longer available. Create a new invoice." });
   const method = quote.methods.find((item) => item.id === body.method);
   if (!method || !method.available) return json(res, 409, { error: "That payment method is not available for this quote." });
-  if (quote.expiresAt && Date.parse(quote.expiresAt) < Date.now()) return json(res, 409, { error: "This quote has expired. Create a new quote to continue." });
+  const methodExpiresAt = method.expiresAt || quote.expiresAt;
+  if (methodExpiresAt && Date.parse(methodExpiresAt) <= Date.now()) return json(res, 409, { error: "This payment quote has expired. Refresh the quote to continue." });
   const invoice = invoices.get(quote.invoiceId);
   if (!invoice) return json(res, 404, { error: "Invoice record not found." });
   const environment = quote.environment || paymentEnvironment;
@@ -1063,19 +1202,19 @@ async function handlePaymentIntent(req, res) {
     decimals: solanaAsset.decimals,
     mint: solanaAsset.mint,
     network: isBank ? "demo" : environment === "devnet" ? "devnet" : solanaNetwork,
-    recipient: isBank ? null : solanaMerchantAddress || "Demo merchant",
+    recipient: isBank ? null : environment === "demo" ? "Demo merchant" : solanaMerchantAddress,
     reference: isBank ? null : base58Encode(randomBytes(32)),
     expectedAtomic: expectedAtomic.toString(),
     description: quote.merchant.description,
     createdAt: new Date().toISOString(),
-    expiresAt: quote.expiresAt,
+    expiresAt: methodExpiresAt,
     message: isBank ? "Demo bank transfer instructions are ready. No bank payment is being initiated." : environment === "demo" ? "Demo payment ready. No blockchain transaction will be submitted." : "Waiting for a finalized Solana payment.",
     transactionSignature: null,
     receivedAmount: null,
     matchedBy: null,
     checkedSignatures: new Set(),
   };
-  intent.solanaPayUrl = !isBank && isPublicKey(intent.recipient) ? paymentRequestUrl(intent) : null;
+  intent.solanaPayUrl = !isBank && environment !== "demo" && isPublicKey(intent.recipient) ? paymentRequestUrl(intent) : null;
   intent.qrDataUrl = intent.solanaPayUrl ? await QRCode.toDataURL(intent.solanaPayUrl, { width: 280, margin: 1, errorCorrectionLevel: "M" }) : null;
   paymentIntents.set(intent.id, intent);
   await persistIntent(intent);
@@ -1172,10 +1311,15 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
     if (req.method === "GET" && url.pathname === "/api/status") return json(res, 200, { environment: paymentEnvironment, coingecko: { configured: Boolean(coinGeckoKey), tier: coinGeckoTier }, ai: { configured: modelCandidates().length > 0, preferred: geminiPreferred, fallbacks: modelCandidates().slice(1).map((model) => model.model) }, solana: await solanaStatus(), email: { configured: emailProvider === "resend" && Boolean(emailApiKey) && Boolean(emailFrom) }, storage: { type: "sqlite", pathConfigured: Boolean(storagePath) } });
+    if (req.method === "GET" && url.pathname === "/api/auth/status") return handleAuthStatus(req, res);
+    if (req.method === "POST" && url.pathname === "/api/auth/login") return await handleAuthLogin(req, res);
+    if (req.method === "POST" && url.pathname === "/api/auth/logout") return handleAuthLogout(req, res);
     if (req.method === "GET" && url.pathname === "/api/demo") return await handleDemo(url, res);
     if (req.method === "GET" && url.pathname === "/api/demo/inbox") return await handleDemoInbox(res);
-    if (req.method === "GET" && url.pathname === "/api/invoices") return await handleInvoices(res);
+    if (req.method === "POST" && url.pathname === "/api/demo/shop-quote") return await handleDemoShopQuote(req, res);
+    if (req.method === "GET" && url.pathname === "/api/invoices") return await handleInvoices(req, res);
     if (req.method === "GET" && url.pathname.startsWith("/api/invoices/share/")) return await handleSharedInvoice(url, res);
+    if (req.method === "POST" && url.pathname.startsWith("/api/invoices/share/") && url.pathname.endsWith("/refresh")) return await handleRefreshSharedInvoice(req, res, url.pathname.split("/")[4]);
     if (req.method === "POST" && /^\/api\/invoices\/[^/]+\/send$/.test(url.pathname)) return await handleSendInvoice(req, res, url.pathname.split("/")[3]);
     if (req.method === "POST" && url.pathname === "/api/quote") return await handleQuote(req, res);
     if (req.method === "POST" && url.pathname === "/api/payment-intent") return await handlePaymentIntent(req, res);
