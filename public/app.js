@@ -41,6 +41,7 @@ const state = {
   shopSelection: "woven-tote",
   shopOrder: null,
   shopCheckoutAttemptId: "",
+  demoCheckoutAttemptId: "",
   invoiceAttemptId: "",
   paymentAttemptId: "",
 };
@@ -88,6 +89,31 @@ function formatRateLock(expiresAt) {
   if (!expiresAt) return "—";
   const seconds = remainingSeconds(expiresAt);
   return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+const demoScenarioCopy = {
+  normal: {
+    label: "Normal market",
+    decision: "All three payment choices are ready.",
+    detail: "Choose SOL to see the full customer checkout with a live CoinGecko rate.",
+    action: "Try SOL checkout",
+  },
+  "sol-volatility": {
+    label: "Unstable market",
+    decision: "SOL is paused for this quote.",
+    detail: "The market is moving quickly, so NairaBridge keeps your naira price protected. Continue with USDT or USDC.",
+    action: "Try stablecoin checkout",
+  },
+  "stablecoin-instability": {
+    label: "Stablecoin instability",
+    decision: "USDT is paused for this quote.",
+    detail: "USDT moved away from its $1 target. Continue with USDC, the steadier available choice.",
+    action: "Try USDC checkout",
+  },
+};
+
+function demoScenarioInfo(scenario) {
+  return demoScenarioCopy[scenario] || demoScenarioCopy.normal;
 }
 
 function formatCrypto(value, asset) {
@@ -200,8 +226,8 @@ function renderHome() {
       <div class="section-heading"><div><div class="eyebrow">Smart Payment Protection</div><h2>Payment choices that respond to the market.</h2></div><p>See how payment safety changes quote conditions when the market changes. Normal conditions use live CoinGecko data; the stress cases are labelled simulations.</p></div>
       <div class="demo-tabs" role="tablist" aria-label="Market scenarios">
         ${demoTab("normal", "Normal market", state.demoScenario === "normal")}
-        ${demoTab("sol-volatility", "SOL gets jumpy", state.demoScenario === "sol-volatility")}
-        ${demoTab("stablecoin-instability", "Stablecoin wobbles", state.demoScenario === "stablecoin-instability")}
+        ${demoTab("sol-volatility", "Unstable market", state.demoScenario === "sol-volatility")}
+        ${demoTab("stablecoin-instability", "Stablecoin instability", state.demoScenario === "stablecoin-instability")}
       </div>
       <div class="demo-board">${demoContent}</div>
     </section>
@@ -224,13 +250,14 @@ function demoTab(id, label, selected) {
 
 function renderDemoData(data) {
   const { snapshot, assessment, methods, activity } = data;
+  const scenario = demoScenarioInfo(data.scenario);
   const usdt = snapshot.assets.USDT;
   const usdc = snapshot.assets.USDC;
   const sol = snapshot.assets.SOL;
   const sourceTone = snapshot.simulated ? "simulated" : "good";
-  const decision = assessment.available ? `<div class="decision-summary"><div class="decision-icon">${icon("pulse")}</div><div><span class="mini-label">Payment protection</span><strong>${escapeHtml(assessment.summary)}</strong><small>${escapeHtml(assessment.settlementPreference)} is the steadier stablecoin preference for this market read.</small></div></div>` : `<div class="decision-summary warning"><div class="decision-icon">!</div><div><span class="mini-label">Payment protection paused</span><strong>Crypto choices stay paused until a fresh market check is available.</strong><small>${escapeHtml(assessment.reason || "No structured decision returned.")}</small></div></div>`;
+  const decision = assessment.available ? `<div class="decision-summary"><div class="decision-icon">${icon("pulse")}</div><div><span class="mini-label">Payment protection</span><strong>${escapeHtml(scenario.decision)}</strong><small>${escapeHtml(scenario.detail)} AI preference: ${escapeHtml(assessment.settlementPreference)}.</small></div></div>` : `<div class="decision-summary warning"><div class="decision-icon">!</div><div><span class="mini-label">Payment protection paused</span><strong>Crypto choices stay paused until a fresh market check is available.</strong><small>Try this scenario again in a moment.</small></div></div>`;
   return `<div class="demo-result">
-    <div class="demo-meta"><span>${badge(data.label, sourceTone)}</span><span class="freshness">${snapshot.simulated ? "Synthetic evidence — not current market data" : `Fetched ${timeAgo(snapshot.fetchedAt)}`}</span></div>
+    <div class="demo-meta"><span>${badge(scenario.label, sourceTone)}</span><span class="freshness">${snapshot.simulated ? "Sample market condition — not live pricing" : `Fetched ${timeAgo(snapshot.fetchedAt)}`}</span></div>
     <div class="demo-columns">
       <div class="evidence-column"><div class="column-title"><span>Market evidence</span><span class="column-rule"></span></div>
         <div class="evidence-list">
@@ -238,10 +265,10 @@ function renderDemoData(data) {
           ${evidenceRow("USDC", formatUsd(usdc.usd), `NGN ${Number(usdc.ngn).toLocaleString("en-NG", { maximumFractionDigits: 0 })}`, formatPct(usdc.change24h), Math.abs(Number(usdc.change24h || 0)) < 1 ? "good" : "watch")}
           ${evidenceRow("SOL", formatUsd(sol.usd), `NGN ${Number(sol.ngn).toLocaleString("en-NG", { maximumFractionDigits: 0 })}`, formatPct(sol.change24h), Number(snapshot.solVolatility24h) > 8 ? "watch" : "good")}
         </div>
-        <div class="evidence-foot"><span>SOL volatility estimate</span><strong>${snapshot.solVolatility24h === null ? "—" : `${snapshot.solVolatility24h}% / 24h`}</strong><span>Stablecoin deviation</span><strong>USDT ${snapshot.stablecoinDeviation.USDT}% · USDC ${snapshot.stablecoinDeviation.USDC}%</strong></div>
+        <div class="evidence-foot"><span>SOL price movement</span><strong>${snapshot.solVolatility24h === null ? "—" : `${snapshot.solVolatility24h}% / 24h`}</strong><span>Distance from $1</span><strong>USDT ${snapshot.stablecoinDeviation.USDT}% · USDC ${snapshot.stablecoinDeviation.USDC}%</strong></div>
         <p class="data-note">${escapeHtml(snapshot.liquidity.note)}</p>
       </div>
-      <div class="decision-column"><div class="column-title"><span>What changes for the customer</span><span class="column-rule"></span></div>${decision}<div class="option-row">${methods.filter((method) => method.type === "crypto").map((method) => `<div class="decision-option"><span class="token-icon token-${method.asset.toLowerCase()}">${method.asset === "USDT" ? "₮" : method.asset === "USDC" ? "$" : "S"}</span><span><strong>${method.asset}</strong><small>${method.available ? `${method.quoteValiditySeconds}s quote` : "Paused for this quote"}</small></span><b class="${method.available ? "available" : "restricted"}">${method.available ? "Available" : "Paused"}</b></div>`).join("")}</div><div class="activity-mini">${activity.slice(-2).map((item) => `<div><span class="activity-dot"></span><span><strong>${escapeHtml(item.label)}</strong><small>${escapeHtml(item.detail)}</small></span></div>`).join("")}</div></div>
+      <div class="decision-column"><div class="column-title"><span>What changes for the customer</span><span class="column-rule"></span></div>${decision}<div class="option-row">${methods.filter((method) => method.type === "crypto").map((method) => `<div class="decision-option"><span class="token-icon token-${method.asset.toLowerCase()}">${method.asset === "USDT" ? "₮" : method.asset === "USDC" ? "$" : "S"}</span><span><strong>${method.asset}</strong><small>${method.available ? `${method.quoteValiditySeconds}s quote` : "Paused for this quote"}</small></span><b class="${method.available ? "available" : "restricted"}">${method.available ? "Available" : "Paused"}</b></div>`).join("")}</div><div class="activity-mini">${activity.slice(-2).map((item) => `<div><span class="activity-dot"></span><span><strong>${escapeHtml(item.label)}</strong><small>${escapeHtml(item.detail)}</small></span></div>`).join("")}</div><button class="primary-button demo-checkout-button" data-action="scenario-checkout" data-scenario="${escapeHtml(data.scenario)}" ${!assessment.available || state.paymentLoading ? "disabled" : ""}>${state.paymentLoading ? '<span class="spinner"></span> Preparing checkout…' : `${escapeHtml(scenario.action)} ${icon("arrow")}`}</button></div>
     </div>
   </div>`;
 }
@@ -350,12 +377,13 @@ function renderCheckout() {
   const quote = state.quote;
   const available = quote.methods.filter((method) => method.available);
   const selected = quote.methods.find((method) => method.id === state.selectedMethod) || available[0];
+  const scenario = quote.scenario ? demoScenarioInfo(quote.scenario) : null;
   const activeExpiresAt = state.paymentIntent?.expiresAt || selected?.expiresAt || quote.expiresAt;
   const expired = state.quoteExpired || (activeExpiresAt && Date.parse(activeExpiresAt) <= Date.now());
   const intentActive = state.paymentIntent && (state.paymentIntent.asset === selected?.asset || (selected?.type === "bank" && state.paymentIntent.asset === "NGN"));
   return shell(`<section class="checkout-page page-width">
     <button class="back-link" data-action="back-invoice">${icon("back")} ${state.customerMode ? "Back to invoice" : "Edit invoice"}</button>
-    <div class="checkout-header"><div><div class="eyebrow">Complete your payment ${quote.environment === "demo" ? "· Demo" : ""}</div><h1>${escapeHtml(quote.merchant.description)}</h1><p>Paying <strong>${formatNaira(quote.amountNgn)}</strong> to ${escapeHtml(quote.merchant.name)}${quote.merchant.customer ? ` for ${escapeHtml(quote.merchant.customer)}` : ""}.</p></div><div class="checkout-badges">${badge(quote.environment === "demo" ? "Demo checkout" : quote.assessment.available ? "Payment protected" : "Payment safety paused", quote.environment === "demo" ? "simulated" : quote.assessment.available ? "good" : "warning")}</div></div>
+    <div class="checkout-header"><div><div class="eyebrow">Complete your payment ${quote.environment === "demo" ? `· Demo${scenario ? ` · ${escapeHtml(scenario.label)}` : ""}` : ""}</div><h1>${escapeHtml(quote.merchant.description)}</h1><p>Paying <strong>${formatNaira(quote.amountNgn)}</strong> to ${escapeHtml(quote.merchant.name)}${quote.merchant.customer ? ` for ${escapeHtml(quote.merchant.customer)}` : ""}.</p></div><div class="checkout-badges">${badge(quote.environment === "demo" ? "Demo checkout" : quote.assessment.available ? "Payment protected" : "Payment safety paused", quote.environment === "demo" ? "simulated" : quote.assessment.available ? "good" : "warning")}</div></div>
     <div class="checkout-grid">
       <section class="payment-card"><div class="payment-card-head"><div><span class="mini-label">Choose how to pay</span><h2>Complete your payment</h2></div><span class="quote-clock" id="quote-clock">${expired ? "Quote expired" : activeExpiresAt ? `Valid for ${remainingSeconds(activeExpiresAt)}s` : "Payment safety checking"}</span></div>
         <div class="payment-options" role="radiogroup" aria-label="Payment methods">${quote.methods.map((method) => renderPaymentMethod(method, selected?.id)).join("")}</div>
@@ -521,6 +549,39 @@ async function startShopCheckout() {
   } catch (error) {
     state.paymentError = friendlyError(error, "We couldn't prepare your checkout. Please try again.");
     state.view = "shop";
+  } finally {
+    state.paymentLoading = false;
+    render();
+  }
+}
+
+async function startScenarioCheckout(scenario) {
+  if (state.paymentLoading) return;
+  state.demoScenario = scenario;
+  state.demoCheckoutAttemptId ||= requestId("scenario");
+  state.paymentLoading = true;
+  state.paymentError = "";
+  state.demoError = "";
+  render();
+  try {
+    const result = await api("/api/demo/scenario-quote", { method: "POST", headers: { "Idempotency-Key": state.demoCheckoutAttemptId }, body: JSON.stringify({ scenario, checkoutAttemptId: state.demoCheckoutAttemptId }) });
+    state.quote = result.quote;
+    state.invoiceMeta = result.invoice;
+    const preferred = scenario === "normal" ? "sol" : result.quote.assessment?.settlementPreference?.toLowerCase();
+    const preferredMethod = result.quote.methods.find((method) => method.id === preferred && method.available && method.type === "crypto");
+    state.selectedMethod = preferredMethod?.id || result.quote.methods.find((method) => method.available && method.type === "crypto")?.id || "bank";
+    state.paymentIntent = null;
+    state.paymentAttemptId = "";
+    state.paymentResult = null;
+    state.quoteExpired = false;
+    state.customerMode = true;
+    state.shopMode = false;
+    state.shareToken = "";
+    state.view = "checkout";
+    state.demoCheckoutAttemptId = "";
+  } catch (error) {
+    state.demoError = friendlyError(error, "We couldn't prepare this sample checkout. Please try again.");
+    state.view = "home";
   } finally {
     state.paymentLoading = false;
     render();
@@ -840,6 +901,7 @@ function goHome() {
   state.shopMode = false;
   state.shopOrder = null;
   state.shopCheckoutAttemptId = "";
+  state.demoCheckoutAttemptId = "";
   state.invoiceAttemptId = "";
   state.paymentAttemptId = "";
   state.shareToken = "";
@@ -877,6 +939,7 @@ document.addEventListener("click", (event) => {
   if (action === "inbox" || action === "refresh-inbox") loadInbox();
   if (action === "open-email") { state.inboxOpenId = target.dataset.id; state.inboxRead.add(target.dataset.id); render(); }
   if (action === "shop") { state.view = "shop"; state.paymentError = ""; render(); }
+  if (action === "scenario-checkout") startScenarioCheckout(target.dataset.scenario);
   if (action === "select-product") { state.shopSelection = target.dataset.product; state.shopCheckoutAttemptId = ""; state.paymentError = ""; render(); }
   if (action === "shop-pay") startShopCheckout();
   if (action === "shop-success") { state.view = "shop"; state.shopMode = false; state.paymentIntent = null; state.paymentAttemptId = ""; state.shopCheckoutAttemptId = ""; state.quote = null; state.paymentError = ""; render(); }

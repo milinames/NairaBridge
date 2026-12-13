@@ -32,7 +32,8 @@ Open <http://localhost:4173>. For a safe judge walkthrough, use `PAYMENT_ENV=dem
 - Choose a crypto method to see the same payment details and verification path used by a live invoice, then choose **Simulate customer payment**. The public demo uses a non-actionable placeholder recipient; the receipt, paid invoice status, and persistent merchant record update without a blockchain transaction.
 - For a genuine environment, **Check for payment** performs read-only finalized RPC checks. It looks for the unique reference first, then safely evaluates ordinary transfers received by the merchant address. A signature alone is never treated as proof of ownership; recipient, mint, amount, finality, and invoice matching are checked.
 - No test step sends money. The demo checkout only marks a demo invoice paid through its explicitly labelled simulation endpoint.
-- The normal agent demo uses live CoinGecko data. `SOL gets jumpy` and `Stablecoin wobbles` are synthetic conditions and are labelled as simulations.
+- The normal agent demo uses live CoinGecko data. **Unstable market** and **Stablecoin instability** are synthetic conditions and are labelled as simulations.
+- Smart Payment Protection now has three interactive paths: **Normal market** opens a live CoinGecko quote with SOL preselected; **Unstable market** pauses SOL and continues with a stablecoin; **Stablecoin instability** pauses USDT and continues with USDC. Each path enters the shared demo checkout, quote breakdown, countdown, simulated payment, and receipt.
 - The checkout uses plain customer language: `Complete your payment`, `Payment safety`, and `Powered by Solana`. Detailed payment-safety activity remains visible beside the payment choices without making the customer operate an AI agent.
 
 ## Screenshots
@@ -119,6 +120,7 @@ The listing permits individual and team entries, but it does not explicitly say 
 - Method expiry checks matched the displayed validity exactly (the demo methods returned 300 seconds and expired after the same interval); the quote assessment expiry remains separate.
 - A non-funded devnet check created a `cluster=devnet` request and read-only status returned `awaiting_payment`; no signer or test transfer was used.
 - Final checkout refinement verification confirmed the two-line shop CTA, deterministic CoinGecko rate arithmetic, live attribution/timestamp, method switching, countdown updates, invoice shared checkout, simulated receipt disclosure, and desktop/mobile layouts with no console errors or horizontal overflow.
+- All three interactive market scenarios were exercised end-to-end: normal/SOL, unstable/USDT with SOL paused, and stablecoin-instability/USDC with USDT paused. Sample checkouts remained labelled as sample data and no automatic SOL conversion was introduced.
 - Real-money settlement was not initiated. Successful devnet transfer verification, underpayment, late-payment, duplicate-signature, ordinary-transfer fallback, and ambiguous-transfer cases remain implementation-tested but not exercised against a funded on-chain transaction because no devnet signer/test assets were supplied.
 
 ## Environment

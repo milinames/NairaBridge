@@ -892,7 +892,7 @@ async function verifyPayment(intent, signature = "") {
 
 function simulatedDemo(scenario) {
   const snapshot = simulatedSnapshot(scenario);
-  return { snapshot, title: scenario === "sol-volatility" ? "SOL volatility rises" : "Stablecoin moves off peg", label: "Simulated scenario" };
+  return { snapshot, title: scenario === "sol-volatility" ? "SOL moves quickly" : "Stablecoin moves away from $1", label: "Sample market condition" };
 }
 
 function requestOrigin(req) {
@@ -991,7 +991,7 @@ async function createInvoiceQuote(body, options = {}) {
   }
 }
 
-async function createInvoiceQuoteCore(body, { demo = false, origin = publicBaseUrl, existingInvoice = null, checkoutAttemptId = "" } = {}) {
+async function createInvoiceQuoteCore(body, { demo = false, origin = publicBaseUrl, existingInvoice = null, checkoutAttemptId = "", scenario = "", snapshotOverride = null } = {}) {
   const simulated = demo || paymentEnvironment === "demo";
   const normalizedAttemptId = normalizeRequestKey(checkoutAttemptId);
   if (normalizedAttemptId && !existingInvoice) {
@@ -1015,14 +1015,16 @@ async function createInvoiceQuoteCore(body, { demo = false, origin = publicBaseU
     throw publicError("Business name, customer name, customer email and description are required.", 400, "INVALID_INVOICE");
   }
 
-  let snapshot;
-  try {
-    snapshot = await getMarketSnapshot({ force: true });
-  } catch (error) {
-    if (!simulated) throw publicError("Live CoinGecko market data is unavailable, so a crypto quote was not issued.", 503, "MARKET_DATA_UNAVAILABLE");
-    snapshot = simulatedSnapshot("normal");
+  let snapshot = snapshotOverride;
+  if (!snapshot) {
+    try {
+      snapshot = await getMarketSnapshot({ force: true });
+    } catch (error) {
+      if (!simulated) throw publicError("Live CoinGecko market data is unavailable, so a crypto quote was not issued.", 503, "MARKET_DATA_UNAVAILABLE");
+      snapshot = simulatedSnapshot("normal");
+    }
   }
-  const assessment = await assessMarket(snapshot, simulated ? "demo-invoice" : "live");
+  const assessment = await assessMarket(snapshot, scenario || (simulated ? "demo-invoice" : "live"));
   const methods = quoteMethods(amountNgn, snapshot, assessment.available ? assessment : null);
   const quoteId = `nb_${randomUUID()}`;
   const assessedValidity = assessment.available ? Math.min(...Object.values(assessment.options).map((option) => option.quoteValiditySeconds)) : null;
@@ -1075,6 +1077,7 @@ async function createInvoiceQuoteCore(body, { demo = false, origin = publicBaseU
     invoiceId: invoice.id,
     invoiceNumber: invoice.invoiceNumber,
     environment: simulated ? "demo" : paymentEnvironment,
+    scenario: scenario || null,
     createdAt,
     expiresAt: overallExpiresAt,
     assessmentExpiresAt: new Date(Date.parse(createdAt) + 60_000).toISOString(),
@@ -1228,6 +1231,34 @@ async function handleDemoShopQuote(req, res) {
   }
 }
 
+async function handleDemoScenarioQuote(req, res) {
+  const body = await readBody(req);
+  const scenario = ["normal", "sol-volatility", "stablecoin-instability"].includes(String(body.scenario || "")) ? String(body.scenario) : "normal";
+  try {
+    const { invoice, quote } = await createInvoiceQuote({
+      businessName: "NairaBridge sample merchant",
+      customerName: "Demo Shopper",
+      customerEmail: "demo.scenario@example.test",
+      description: scenario === "normal" ? "Normal market checkout" : scenario === "sol-volatility" ? "Unstable market checkout" : "Stablecoin instability checkout",
+      amountNgn: 185_000,
+    }, {
+      demo: true,
+      scenario,
+      snapshotOverride: scenario === "normal" ? null : simulatedSnapshot(scenario),
+      origin: requestOrigin(req),
+      checkoutAttemptId: body.checkoutAttemptId || req.headers["idempotency-key"],
+    });
+    invoice.sentAt = invoice.sentAt || new Date().toISOString();
+    invoice.status = "sent";
+    await persistInvoice(invoice);
+    await store.event(invoice.id, "demo_scenario_checkout_created", invoice.status, { simulated: true, scenario });
+    return json(res, 200, { simulated: true, scenario, invoice: invoicePublic(invoice, { customer: true }), quote: customerQuote(quote, invoice) });
+  } catch (error) {
+    logFailure("demo_scenario_quote", error);
+    return respondError(res, error, "We couldn't prepare this sample checkout. Please try again.", 503, "CHECKOUT_UNAVAILABLE");
+  }
+}
+
 async function seedDemoInbox() {
   const existing = [...invoices.values()].find((invoice) => invoice.demo && invoice.customerEmail === "demo.customer@example.test" && invoice.status !== "paid" && (!invoice.quote?.expiresAt || Date.parse(invoice.quote.expiresAt) > Date.now()));
   if (existing) return existing;
@@ -1286,7 +1317,7 @@ async function handleDemo(url, res) {
     snapshot,
     assessment,
     methods: quoteMethods(amountNgn, snapshot, assessment.available ? assessment : null),
-    activity: activityLog(snapshot, assessment),
+    activity: activityLog(snapshot, assessment, snapshot.simulated),
   });
 }
 
@@ -1456,6 +1487,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/demo") return await handleDemo(url, res);
     if (req.method === "GET" && url.pathname === "/api/demo/inbox") return await handleDemoInbox(res);
     if (req.method === "POST" && url.pathname === "/api/demo/shop-quote") return await handleDemoShopQuote(req, res);
+    if (req.method === "POST" && url.pathname === "/api/demo/scenario-quote") return await handleDemoScenarioQuote(req, res);
     if (req.method === "GET" && url.pathname === "/api/invoices") return await handleInvoices(req, res);
     if (req.method === "GET" && url.pathname.startsWith("/api/invoices/share/")) return await handleSharedInvoice(url, res);
     if (req.method === "POST" && url.pathname.startsWith("/api/invoices/share/") && url.pathname.endsWith("/refresh")) return await handleRefreshSharedInvoice(req, res, url.pathname.split("/")[4]);
