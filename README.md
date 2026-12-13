@@ -25,8 +25,8 @@ Open <http://localhost:4173>. For a safe judge walkthrough, use `PAYMENT_ENV=dem
 
 ## Judge demo
 
-- Open **Demo inbox**, open the professional simulated email, and click **View & Pay Invoice**.
-- Or open **Shop demo** to browse a small Nigerian storefront, choose a naira-priced item, and complete the same simulated crypto checkout without leaving the app.
+- Select **Try the Demo** from the homepage or navigation. The central demo hub has three compact tabs: **Invoice payment** opens the prepared invoice, simulated inbox, shared checkout and receipt; **Online shop** opens Kora Market and its order confirmation; **Smart Payment Protection** opens the three interactive market scenarios.
+- Direct demo routes remain available: **Shop demo** still opens the storefront, and shared invoice links still open the customer checkout directly.
 - In the shared checkout, compare the live CoinGecko-derived crypto amounts and the AI-selected availability/quote windows. The demo badge and disclosure make the simulation explicit.
 - The customer checkout shows the exact quote used for settlement: naira order total, selected crypto amount, CoinGecko NGN rate, market timestamp, fee disclosure, and a `MM:SS` rate lock. Switching USDT, USDC, or SOL updates this panel from the same quote; sample fallback data is labelled and never presented as live.
 - Choose a crypto method to see the same payment details and verification path used by a live invoice, then choose **Simulate customer payment**. The public demo uses a non-actionable placeholder recipient; the receipt, paid invoice status, and persistent merchant record update without a blockchain transaction.

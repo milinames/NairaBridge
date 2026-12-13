@@ -1,6 +1,7 @@
 const state = {
   view: "home",
   demoScenario: "normal",
+  demoHubTab: "invoice",
   demoData: null,
   demoLoading: false,
   demoError: "",
@@ -160,15 +161,13 @@ function shell(content, { compact = false } = {}) {
       </a>
       <nav class="nav-links" aria-label="Primary navigation">
         ${isTool ? '<button class="nav-link" data-action="home">Home</button>' : '<button class="nav-link" data-action="how">How it works</button>'}
-        <button class="nav-link" data-action="demo">Smart Payment Protection</button>
-        <button class="nav-link" data-action="shop">Shop demo</button>
+        <button class="nav-link" data-action="demo-hub">Try the Demo</button>
         <button class="nav-link" data-action="invoices">Invoices</button>
-        <button class="nav-link" data-action="inbox">Demo inbox</button>
         ${state.authenticated ? '<button class="nav-link" data-action="logout">Sign out</button>' : '<button class="nav-link" data-action="merchant-login">Merchant sign in</button>'}
         <button class="nav-cta" data-action="create-invoice">Create an Invoice ${icon("arrow")}</button>
       </nav>
       <button class="mobile-create" data-action="create-invoice" aria-label="Create an invoice">${icon("arrow")}</button>
-      <div class="mobile-quick-actions" aria-label="Workspace navigation"><button data-action="shop">Shop</button><button data-action="invoices">Invoices</button><button data-action="inbox">Inbox</button></div>
+      <div class="mobile-quick-actions" aria-label="Workspace navigation"><button data-action="demo-hub">Demo</button><button data-action="invoices">Invoices</button></div>
     </header>
     <main>${content}</main>
     <footer class="footer"><span>NairaBridge</span><span>Pricing in naira · settlement on Solana · quotes protected by market data</span></footer>
@@ -193,8 +192,8 @@ function renderHome() {
         <p class="hero-lede">A simple checkout for Nigerian businesses: keep your price in naira, let customers pay on Solana, and see payment safety checks along the way.</p>
         <div class="hero-actions">
           <button class="primary-button" data-action="create-invoice">Create an Invoice ${icon("arrow")}</button>
+          <button class="secondary-button" data-action="demo-hub">Try the Demo ${icon("arrow")}</button>
           <button class="quiet-button" data-action="how">See How It Works</button>
-          <button class="quiet-button" data-action="shop">Try the shop demo</button>
         </div>
         <div class="hero-note"><span class="note-check">${icon("check")}</span> You set the naira price. The quote keeps pace with the market.</div>
       </div>
@@ -219,7 +218,7 @@ function renderHome() {
 
     <section class="merchant-strip page-width" aria-label="Example Nigerian storefront">
       <div class="strip-intro"><span class="eyebrow">Try the customer view</span><h2>See NairaBridge inside a small Nigerian shop.</h2></div>
-      <div class="merchant-product"><div class="product-mark">KM</div><div><strong>Kora Market</strong><span>Lagos-made essentials · choose an item, then checkout</span></div><div class="product-price"><strong>From ${formatNaira(28000)}</strong><button class="small-button" data-action="shop">Open the shop demo ${icon("arrow")}</button></div></div>
+      <div class="merchant-product"><div class="product-mark">KM</div><div><strong>Kora Market</strong><span>Lagos-made essentials · choose an item, then checkout</span></div><div class="product-price"><strong>From ${formatNaira(28000)}</strong><button class="small-button" data-action="demo-hub" data-tab="shop">See it in Try the Demo ${icon("arrow")}</button></div></div>
     </section>
 
     <section class="demo-section page-width" id="demo">
@@ -246,6 +245,60 @@ function renderHome() {
 
 function demoTab(id, label, selected) {
   return `<button class="demo-tab ${selected ? "selected" : ""}" role="tab" aria-selected="${selected}" data-action="demo-tab" data-scenario="${id}">${escapeHtml(label)}</button>`;
+}
+
+const demoHubCopy = {
+  invoice: {
+    label: "Invoice payment",
+    eyebrow: "Complete simulated invoice journey",
+    title: "See the invoice from both sides.",
+    description: "A sample invoice is prepared for you, delivered to a simulated inbox, and opened through View & Pay Invoice. Finish the shared checkout, simulated payment and receipt without a real email address.",
+    note: "No merchant sign-in, customer email or wallet is needed.",
+    action: "Open sample invoice inbox",
+    actionName: "inbox",
+    steps: ["Sample invoice", "Simulated inbox", "Checkout + receipt"],
+  },
+  shop: {
+    label: "Online shop",
+    eyebrow: "Kora Market storefront",
+    title: "Try a customer-facing crypto purchase.",
+    description: "Browse Lagos-made essentials, choose a naira-priced product, inspect the real quote breakdown, and finish a simulated payment and order confirmation.",
+    note: "The shop uses the same quote, protection and checkout components.",
+    action: "Open Kora Market",
+    actionName: "shop",
+    steps: ["Choose a product", "Review crypto quote", "Order confirmation"],
+  },
+  protection: {
+    label: "Smart Payment Protection",
+    eyebrow: "Three interactive market conditions",
+    title: "Watch payment choices adapt.",
+    description: "Compare normal live CoinGecko pricing with two clearly labelled sample conditions. Each scenario opens the shared checkout with the available payment choices, countdown, simulated payment and receipt.",
+    note: "Normal market uses live data; sample conditions are never presented as live pricing.",
+    action: "Explore market scenarios",
+    actionName: "demo",
+    steps: ["Normal market", "Unstable market", "Stablecoin instability"],
+  },
+};
+
+function demoHubTab(id, label, selected) {
+  return `<button class="demo-hub-tab ${selected ? "selected" : ""}" role="tab" aria-selected="${selected}" aria-controls="demo-hub-panel" data-action="demo-hub-tab" data-tab="${id}">${escapeHtml(label)}</button>`;
+}
+
+function renderDemoHub() {
+  const tab = demoHubCopy[state.demoHubTab] ? state.demoHubTab : "invoice";
+  const copy = demoHubCopy[tab];
+  return shell(`<section class="tool-page page-width demo-hub-page">
+    <div class="tool-intro demo-hub-intro"><div><div class="eyebrow">Public demo</div><h1>Try the Demo.</h1></div><p>Choose a complete experience below. No registration, merchant password, wallet or real funds are required.</p></div>
+    <div class="demo-hub-tabs" role="tablist" aria-label="Demo experiences">
+      ${demoHubTab("invoice", "Invoice payment", tab === "invoice")}
+      ${demoHubTab("shop", "Online shop", tab === "shop")}
+      ${demoHubTab("protection", "Smart Payment Protection", tab === "protection")}
+    </div>
+    <section class="demo-hub-panel" id="demo-hub-panel" role="tabpanel">
+      <div class="demo-hub-copy"><span class="eyebrow">${escapeHtml(copy.eyebrow)}</span><h2>${escapeHtml(copy.title)}</h2><p>${escapeHtml(copy.description)}</p><div class="demo-hub-note">${icon("check")} ${escapeHtml(copy.note)}</div><button class="primary-button" data-action="${copy.actionName}">${escapeHtml(copy.action)} ${icon("arrow")}</button></div>
+      <div class="demo-hub-preview" aria-label="${escapeHtml(copy.label)} journey steps">${copy.steps.map((step, index) => `<div class="demo-hub-step"><span>${String(index + 1).padStart(2, "0")}</span><strong>${escapeHtml(step)}</strong></div>`).join("")}</div>
+    </section>
+  </section>`, { compact: true });
 }
 
 function renderDemoData(data) {
@@ -338,7 +391,7 @@ function renderInbox() {
   const inbox = state.inbox;
   const invoices = inbox?.invoices || [];
   const opened = invoices.find((invoice) => invoice.id === state.inboxOpenId) || invoices[0];
-  return shell(`<section class="tool-page page-width inbox-page"><div class="tool-intro"><div><div class="eyebrow">Customer view</div><h1>Your inbox, kept inside the demo.</h1></div><p>Experience the complete invoice journey without entering a real email address. This mailbox is simulated and isolated from live delivery.</p></div><div class="demo-disclosure">${icon("inbox")} Simulated inbox · ${inbox?.emailConfigured ? "live delivery is also configured" : "live email delivery is not configured"}</div>${state.listLoading ? `<div class="empty-state"><span class="spinner"></span><p>Loading the simulated inbox…</p></div>` : invoices.length ? `<div class="inbox-layout"><aside class="mail-list" aria-label="Inbox messages">${invoices.map((invoice) => { const read = state.inboxRead.has(invoice.id); return `<button class="mail-row ${opened?.id === invoice.id ? "selected" : ""} ${read ? "read" : "unread"}" data-action="open-email" data-id="${escapeHtml(invoice.id)}"><span class="mail-row-icon">${icon(read ? "mail" : "inbox")}</span><span><strong>${escapeHtml(invoice.merchantName)}</strong><small>Invoice ${escapeHtml(invoice.invoiceNumber)}</small><em>${escapeHtml(invoice.description)}</em></span><time>${timeAgo(invoice.sentAt || invoice.createdAt)}</time></button>`; }).join("")}<button class="secondary-button full-width" data-action="refresh-inbox">Refresh inbox</button></aside><article class="email-card email-opened">${opened ? `<div class="email-meta"><span class="mail-avatar">${escapeHtml((opened.merchantName || "N").slice(0, 1))}</span><span><strong>${escapeHtml(opened.merchantName)}</strong><small>to ${escapeHtml(opened.customerName)} · ${escapeHtml(opened.customerEmail)}</small></span><span class="email-time">${timeAgo(opened.sentAt || opened.createdAt)}</span></div><div class="email-subject">Invoice ${escapeHtml(opened.invoiceNumber)} · ${escapeHtml(opened.description)}</div><p>Hi ${escapeHtml(opened.customerName)}, your invoice is ready. Review the details below and choose how you would like to pay.</p><div class="email-invoice-details"><div><span>From</span><strong>${escapeHtml(opened.merchantName)}</strong></div><div><span>Description</span><strong>${escapeHtml(opened.description)}</strong></div><div><span>Amount in naira</span><strong>${formatNaira(opened.amountNgn)}</strong></div><div><span>Invoice reference</span><strong>${escapeHtml(opened.invoiceNumber)}</strong></div></div><button class="primary-button" data-action="open-shared" data-token="${escapeHtml(opened.shareToken)}">View &amp; Pay Invoice ${icon("arrow")}</button>` : `<div class="empty-state"><p>Select an email to read it.</p></div>`}</article></div>` : `<div class="empty-state"><p>The simulated inbox is empty.</p><button class="primary-button" data-action="refresh-inbox">Load demo email</button></div>`}</section>`, { compact: true });
+  return shell(`<section class="tool-page page-width inbox-page"><button class="back-link" data-action="demo-hub">${icon("back")} Back to demo selection</button><div class="tool-intro"><div><div class="eyebrow">Customer view</div><h1>Your inbox, kept inside the demo.</h1></div><p>Experience the complete invoice journey without entering a real email address. This mailbox is simulated and isolated from live delivery.</p></div><div class="demo-disclosure">${icon("inbox")} Simulated inbox · ${inbox?.emailConfigured ? "live delivery is also configured" : "live email delivery is not configured"}</div>${state.listLoading ? `<div class="empty-state"><span class="spinner"></span><p>Loading the simulated inbox…</p></div>` : invoices.length ? `<div class="inbox-layout"><aside class="mail-list" aria-label="Inbox messages">${invoices.map((invoice) => { const read = state.inboxRead.has(invoice.id); return `<button class="mail-row ${opened?.id === invoice.id ? "selected" : ""} ${read ? "read" : "unread"}" data-action="open-email" data-id="${escapeHtml(invoice.id)}"><span class="mail-row-icon">${icon(read ? "mail" : "inbox")}</span><span><strong>${escapeHtml(invoice.merchantName)}</strong><small>Invoice ${escapeHtml(invoice.invoiceNumber)}</small><em>${escapeHtml(invoice.description)}</em></span><time>${timeAgo(invoice.sentAt || invoice.createdAt)}</time></button>`; }).join("")}<button class="secondary-button full-width" data-action="refresh-inbox">Refresh inbox</button></aside><article class="email-card email-opened">${opened ? `<div class="email-meta"><span class="mail-avatar">${escapeHtml((opened.merchantName || "N").slice(0, 1))}</span><span><strong>${escapeHtml(opened.merchantName)}</strong><small>to ${escapeHtml(opened.customerName)} · ${escapeHtml(opened.customerEmail)}</small></span><span class="email-time">${timeAgo(opened.sentAt || opened.createdAt)}</span></div><div class="email-subject">Invoice ${escapeHtml(opened.invoiceNumber)} · ${escapeHtml(opened.description)}</div><p>Hi ${escapeHtml(opened.customerName)}, your invoice is ready. Review the details below and choose how you would like to pay.</p><div class="email-invoice-details"><div><span>From</span><strong>${escapeHtml(opened.merchantName)}</strong></div><div><span>Description</span><strong>${escapeHtml(opened.description)}</strong></div><div><span>Amount in naira</span><strong>${formatNaira(opened.amountNgn)}</strong></div><div><span>Invoice reference</span><strong>${escapeHtml(opened.invoiceNumber)}</strong></div></div><button class="primary-button" data-action="open-shared" data-token="${escapeHtml(opened.shareToken)}">View &amp; Pay Invoice ${icon("arrow")}</button>` : `<div class="empty-state"><p>Select an email to read it.</p></div>`}</article></div>` : `<div class="empty-state"><p>The simulated inbox is empty.</p><button class="primary-button" data-action="refresh-inbox">Load demo email</button></div>`}</section>`, { compact: true });
 }
 
 function renderAuth() {
@@ -360,7 +413,7 @@ function renderShop() {
   const buttonLabel = state.paymentLoading
     ? '<span class="spinner"></span> Preparing your checkout…'
     : `<span class="shop-pay-label">Pay with crypto ${icon("arrow")}</span><span class="shop-pay-brand"><span class="brand-mark brand-mark-small">N</span>Powered by NairaBridge</span>`;
-  return shell(`<section class="tool-page page-width shop-page"><button class="back-link" data-action="home">${icon("back")} Back to NairaBridge</button><div class="shop-brand-line"><span class="shop-logo">KM</span><div><div class="eyebrow">Sample Nigerian storefront</div><h1>Kora Market</h1><p>Lagos-made essentials, priced in naira.</p></div><span class="shop-demo-tag">Demo shop</span></div><div class="shop-layout"><section class="shop-products"><div class="section-heading compact-heading"><div><span class="mini-label">Shop the collection</span><h2>Choose one item</h2></div><p>Bank transfer is shown as a simulated option. Crypto checkout uses the same NairaBridge quote and payment engine.</p></div>${shopProducts.map((product) => `<button class="shop-product ${product.id === selected.id ? "selected" : ""}" data-action="select-product" data-product="${product.id}"><span class="shop-product-image">${product.id === "woven-tote" ? "WT" : product.id === "ceramic-cup" ? "CC" : "LS"}</span><span><strong>${escapeHtml(product.name)}</strong><small>${escapeHtml(product.detail)}</small></span><b>${formatNaira(product.price)}</b></button>`).join("")}</section><aside class="shop-cart"><div class="shop-cart-head"><span class="shop-cart-icon">${icon("inbox")}</span><span><strong>Your order</strong><small>Demo cart · 1 item</small></span></div><div class="cart-line"><span>${escapeHtml(selected.name)}</span><strong>${formatNaira(selected.price)}</strong></div><div class="cart-line muted"><span>Delivery</span><span>Included</span></div><div class="shop-total"><span>Order total</span><strong>${formatNaira(selected.price)}</strong></div><div class="shop-pay-choice"><span class="choice-icon">₦</span><span><strong>Bank transfer</strong><small>Simulated option</small></span></div><div class="shop-pay-choice chosen"><span class="choice-icon">S</span><span><strong>Pay with crypto</strong><small>Powered by NairaBridge</small></span></div><button class="primary-button shop-pay-button full-width" data-action="shop-pay" ${state.paymentLoading ? "disabled" : ""}>${buttonLabel}</button>${state.paymentError ? `<div class="form-error" role="alert">${escapeHtml(state.paymentError)}</div>` : ""}<div class="demo-disclosure">${icon("pulse")} Demo order only. No funds move.</div></aside></div></section>`, { compact: true });
+  return shell(`<section class="tool-page page-width shop-page"><button class="back-link" data-action="demo-hub">${icon("back")} Back to demo selection</button><div class="shop-brand-line"><span class="shop-logo">KM</span><div><div class="eyebrow">Sample Nigerian storefront</div><h1>Kora Market</h1><p>Lagos-made essentials, priced in naira.</p></div><span class="shop-demo-tag">Demo shop</span></div><div class="shop-layout"><section class="shop-products"><div class="section-heading compact-heading"><div><span class="mini-label">Shop the collection</span><h2>Choose one item</h2></div><p>Bank transfer is shown as a simulated option. Crypto checkout uses the same NairaBridge quote and payment engine.</p></div>${shopProducts.map((product) => `<button class="shop-product ${product.id === selected.id ? "selected" : ""}" data-action="select-product" data-product="${product.id}"><span class="shop-product-image">${product.id === "woven-tote" ? "WT" : product.id === "ceramic-cup" ? "CC" : "LS"}</span><span><strong>${escapeHtml(product.name)}</strong><small>${escapeHtml(product.detail)}</small></span><b>${formatNaira(product.price)}</b></button>`).join("")}</section><aside class="shop-cart"><div class="shop-cart-head"><span class="shop-cart-icon">${icon("inbox")}</span><span><strong>Your order</strong><small>Demo cart · 1 item</small></span></div><div class="cart-line"><span>${escapeHtml(selected.name)}</span><strong>${formatNaira(selected.price)}</strong></div><div class="cart-line muted"><span>Delivery</span><span>Included</span></div><div class="shop-total"><span>Order total</span><strong>${formatNaira(selected.price)}</strong></div><div class="shop-pay-choice"><span class="choice-icon">₦</span><span><strong>Bank transfer</strong><small>Simulated option</small></span></div><div class="shop-pay-choice chosen"><span class="choice-icon">S</span><span><strong>Pay with crypto</strong><small>Powered by NairaBridge</small></span></div><button class="primary-button shop-pay-button full-width" data-action="shop-pay" ${state.paymentLoading ? "disabled" : ""}>${buttonLabel}</button>${state.paymentError ? `<div class="form-error" role="alert">${escapeHtml(state.paymentError)}</div>` : ""}<div class="demo-disclosure">${icon("pulse")} Demo order only. No funds move.</div></aside></div></section>`, { compact: true });
 }
 
 function renderRateBreakdown(quote, method, expiresAt) {
@@ -382,7 +435,7 @@ function renderCheckout() {
   const expired = state.quoteExpired || (activeExpiresAt && Date.parse(activeExpiresAt) <= Date.now());
   const intentActive = state.paymentIntent && (state.paymentIntent.asset === selected?.asset || (selected?.type === "bank" && state.paymentIntent.asset === "NGN"));
   return shell(`<section class="checkout-page page-width">
-    <button class="back-link" data-action="back-invoice">${icon("back")} ${state.customerMode ? "Back to invoice" : "Edit invoice"}</button>
+    <button class="back-link" data-action="back-invoice">${icon("back")} ${state.shopMode ? "Back to shop" : scenario ? "Back to demo selection" : state.customerMode ? "Back to invoice" : "Edit invoice"}</button>
     <div class="checkout-header"><div><div class="eyebrow">Complete your payment ${quote.environment === "demo" ? `· Demo${scenario ? ` · ${escapeHtml(scenario.label)}` : ""}` : ""}</div><h1>${escapeHtml(quote.merchant.description)}</h1><p>Paying <strong>${formatNaira(quote.amountNgn)}</strong> to ${escapeHtml(quote.merchant.name)}${quote.merchant.customer ? ` for ${escapeHtml(quote.merchant.customer)}` : ""}.</p></div><div class="checkout-badges">${badge(quote.environment === "demo" ? "Demo checkout" : quote.assessment.available ? "Payment protected" : "Payment safety paused", quote.environment === "demo" ? "simulated" : quote.assessment.available ? "good" : "warning")}</div></div>
     <div class="checkout-grid">
       <section class="payment-card"><div class="payment-card-head"><div><span class="mini-label">Choose how to pay</span><h2>Complete your payment</h2></div><span class="quote-clock" id="quote-clock">${expired ? "Quote expired" : activeExpiresAt ? `Valid for ${remainingSeconds(activeExpiresAt)}s` : "Payment safety checking"}</span></div>
@@ -435,7 +488,7 @@ function renderPaymentRequest(intent) {
 
 function renderReceipt(intent) {
   const invoice = state.invoiceMeta || {};
-  return `<div class="receipt-panel receipt-panel-detailed" role="status"><div class="receipt-panel-mark">${icon("check")}</div><div><span class="mini-label">Payment receipt</span><h3>Payment successful!</h3><div class="receipt-grid"><span>Merchant</span><strong>${escapeHtml(invoice.merchantName || state.quote?.merchant?.name || "Merchant")}</strong><span>Invoice value</span><strong>${formatNaira(invoice.amountNgn || state.quote?.amountNgn)}</strong><span>Paid with</span><strong>${escapeHtml(intent.displayAmount)} · ${escapeHtml(intent.network === "devnet" ? "Solana devnet" : intent.asset === "NGN" ? "Demo bank transfer" : "Solana")}</strong><span>Invoice reference</span><strong>${escapeHtml(intent.invoiceNumber)}</strong><span>Status</span><strong class="receipt-paid">Paid</strong></div>${intent.simulated ? '<div class="demo-disclosure">Demo receipt — no real funds were transferred.</div>' : ""}${state.shopMode ? '<button class="secondary-button full-width" data-action="shop-success">View order confirmation</button>' : ""}</div></div>`;
+  return `<div class="receipt-panel receipt-panel-detailed" role="status"><div class="receipt-panel-mark">${icon("check")}</div><div><span class="mini-label">Payment receipt</span><h3>Payment successful!</h3><div class="receipt-grid"><span>Merchant</span><strong>${escapeHtml(invoice.merchantName || state.quote?.merchant?.name || "Merchant")}</strong><span>Invoice value</span><strong>${formatNaira(invoice.amountNgn || state.quote?.amountNgn)}</strong><span>Paid with</span><strong>${escapeHtml(intent.displayAmount)} · ${escapeHtml(intent.network === "devnet" ? "Solana devnet" : intent.asset === "NGN" ? "Demo bank transfer" : "Solana")}</strong><span>Invoice reference</span><strong>${escapeHtml(intent.invoiceNumber)}</strong><span>Status</span><strong class="receipt-paid">Paid</strong></div>${intent.simulated ? '<div class="demo-disclosure">Demo receipt — no real funds were transferred.</div><button class="secondary-button full-width" data-action="demo-hub">Back to demo selection</button>' : ""}${state.shopMode ? '<button class="secondary-button full-width" data-action="shop-success">View order confirmation</button>' : ""}</div></div>`;
 }
 
 function renderPaymentMethod(method, selectedId) {
@@ -450,6 +503,7 @@ function remainingSeconds(expiresAt) {
 
 function render() {
   if (state.view === "auth") app.innerHTML = renderAuth();
+  else if (state.view === "demo-hub") app.innerHTML = renderDemoHub();
   else if (state.view === "shop") app.innerHTML = renderShop();
   else if (state.view === "invoice") app.innerHTML = renderInvoice();
   else if (state.view === "invoice-created") app.innerHTML = renderInvoiceCreated();
@@ -910,6 +964,27 @@ function goHome() {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
+function openDemoHub(tab = state.demoHubTab) {
+  state.demoHubTab = demoHubCopy[tab] ? tab : "invoice";
+  state.view = "demo-hub";
+  state.quote = null;
+  state.paymentResult = null;
+  state.paymentIntent = null;
+  state.paymentError = "";
+  state.invoiceMeta = null;
+  state.customerMode = false;
+  state.shopMode = false;
+  state.shopOrder = null;
+  state.shopCheckoutAttemptId = "";
+  state.demoCheckoutAttemptId = "";
+  state.invoiceAttemptId = "";
+  state.paymentAttemptId = "";
+  state.shareToken = "";
+  state.quoteExpired = false;
+  render();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
 document.addEventListener("submit", (event) => {
   if (event.target.id === "invoice-form") {
     event.preventDefault();
@@ -932,9 +1007,11 @@ document.addEventListener("click", (event) => {
   if (action === "home") goHome();
   if (action === "create-invoice") requestMerchant("create");
   if (action === "merchant-login") requestMerchant("create");
-  if (action === "back-invoice") { state.view = state.shopMode ? "shop" : state.customerMode ? "home" : state.invoiceMeta ? "invoice-created" : "invoice"; state.invoice = state.quote?.merchant ? { businessName: state.quote.merchant.name, customerName: state.quote.merchant.customer, customerEmail: state.invoiceMeta?.customerEmail || "", description: state.quote.merchant.description, amountNgn: state.quote.amountNgn } : state.invoice; render(); }
+  if (action === "back-invoice") { if (state.quote?.scenario) { openDemoHub(); return; } state.view = state.shopMode ? "shop" : state.customerMode ? "home" : state.invoiceMeta ? "invoice-created" : "invoice"; state.invoice = state.quote?.merchant ? { businessName: state.quote.merchant.name, customerName: state.quote.merchant.customer, customerEmail: state.invoiceMeta?.customerEmail || "", description: state.quote.merchant.description, amountNgn: state.quote.amountNgn } : state.invoice; render(); }
+  if (action === "demo-hub") openDemoHub(target.dataset.tab || state.demoHubTab);
   if (action === "how") { if (state.view !== "home") { state.view = "home"; render(); } setTimeout(() => $("#how")?.scrollIntoView({ behavior: "smooth", block: "start" }), 40); }
   if (action === "demo") { if (state.view !== "home") { state.view = "home"; render(); } setTimeout(() => $("#demo")?.scrollIntoView({ behavior: "smooth", block: "start" }), 40); }
+  if (action === "demo-hub-tab") { state.demoHubTab = target.dataset.tab || "invoice"; render(); }
   if (action === "invoices") requestMerchant("invoices");
   if (action === "inbox" || action === "refresh-inbox") loadInbox();
   if (action === "open-email") { state.inboxOpenId = target.dataset.id; state.inboxRead.add(target.dataset.id); render(); }
