@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { setTimeout as delay } from "node:timers/promises";
 
 const execFileAsync = promisify(execFile);
 
@@ -17,20 +18,43 @@ function jsonValue(value) {
 export class SQLiteStore {
   constructor(filePath) {
     this.filePath = filePath;
+    this.writeQueue = Promise.resolve();
   }
 
   async command(sql, jsonOutput = false) {
-    const args = ["-batch"];
-    if (jsonOutput) args.push("-json");
-    args.push(this.filePath, sql);
-    const result = await execFileAsync("sqlite3", args, { maxBuffer: 8 * 1024 * 1024 });
-    return result.stdout.trim();
+    let lastError;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        const result = await execFileAsync("sqlite3", ["-batch", ...(jsonOutput ? ["-json"] : []), "-cmd", ".timeout 5000", "-cmd", "PRAGMA foreign_keys=ON", this.filePath, sql], {
+          maxBuffer: 8 * 1024 * 1024,
+          env: process.env,
+        });
+        return result.stdout.trim();
+      } catch (error) {
+        lastError = error;
+        const detail = `${error?.stderr || ""} ${error?.message || ""}`.toLowerCase();
+        const retryable = detail.includes("database is locked") || detail.includes("database table is locked") || detail.includes("busy");
+        if (!retryable || attempt === 4) throw error;
+        await delay(50 * (2 ** attempt));
+      }
+    }
+    throw lastError;
+  }
+
+  async write(sql) {
+    const operation = this.writeQueue
+      .catch(() => {})
+      .then(() => this.command(sql));
+    this.writeQueue = operation;
+    return operation;
   }
 
   async init() {
     await mkdir(dirname(this.filePath), { recursive: true });
     await this.command(`
       PRAGMA journal_mode = WAL;
+      PRAGMA synchronous = NORMAL;
+      PRAGMA busy_timeout = 5000;
       PRAGMA foreign_keys = ON;
       CREATE TABLE IF NOT EXISTS invoices (
         id TEXT PRIMARY KEY,
@@ -49,7 +73,8 @@ export class SQLiteStore {
         updated_at TEXT NOT NULL,
         sent_at TEXT,
         paid_at TEXT,
-        paid_intent_id TEXT
+        paid_intent_id TEXT,
+        checkout_attempt_id TEXT
       );
       CREATE TABLE IF NOT EXISTS payment_intents (
         id TEXT PRIMARY KEY,
@@ -76,6 +101,7 @@ export class SQLiteStore {
         checked_signatures_json TEXT NOT NULL DEFAULT '[]',
         qr_data_url TEXT,
         solana_pay_url TEXT,
+        idempotency_key TEXT,
         FOREIGN KEY (invoice_id) REFERENCES invoices(id)
       );
       CREATE UNIQUE INDEX IF NOT EXISTS payment_transaction_signature_idx
@@ -91,6 +117,30 @@ export class SQLiteStore {
         FOREIGN KEY (invoice_id) REFERENCES invoices(id)
       );
     `);
+    const invoiceColumns = await this.command("PRAGMA table_info(invoices);", true);
+    if (!JSON.parse(invoiceColumns || "[]").some((column) => column.name === "checkout_attempt_id")) {
+      try {
+        await this.write("ALTER TABLE invoices ADD COLUMN checkout_attempt_id TEXT;");
+      } catch (error) {
+        if (!String(error?.stderr || error?.message || "").toLowerCase().includes("duplicate column")) throw error;
+      }
+    }
+    const intentColumns = await this.command("PRAGMA table_info(payment_intents);", true);
+    if (!JSON.parse(intentColumns || "[]").some((column) => column.name === "idempotency_key")) {
+      try {
+        await this.write("ALTER TABLE payment_intents ADD COLUMN idempotency_key TEXT;");
+      } catch (error) {
+        if (!String(error?.stderr || error?.message || "").toLowerCase().includes("duplicate column")) throw error;
+      }
+    }
+    await this.write(`
+      CREATE UNIQUE INDEX IF NOT EXISTS invoices_checkout_attempt_idx
+        ON invoices(checkout_attempt_id)
+        WHERE checkout_attempt_id IS NOT NULL;
+      CREATE UNIQUE INDEX IF NOT EXISTS payment_intents_idempotency_idx
+        ON payment_intents(idempotency_key)
+        WHERE idempotency_key IS NOT NULL;
+    `);
   }
 
   async loadState() {
@@ -104,26 +154,41 @@ export class SQLiteStore {
     };
   }
 
+  async findInvoiceByCheckoutAttempt(checkoutAttemptId) {
+    if (!checkoutAttemptId) return null;
+    const text = await this.command(`SELECT * FROM invoices WHERE checkout_attempt_id = ${sqlValue(checkoutAttemptId)} LIMIT 1;`, true);
+    const rows = text ? JSON.parse(text) : [];
+    return rows[0] || null;
+  }
+
+  async findIntentByIdempotencyKey(idempotencyKey) {
+    if (!idempotencyKey) return null;
+    const text = await this.command(`SELECT * FROM payment_intents WHERE idempotency_key = ${sqlValue(idempotencyKey)} LIMIT 1;`, true);
+    const rows = text ? JSON.parse(text) : [];
+    return rows[0] || null;
+  }
+
   async saveInvoice(invoice) {
     const sql = `INSERT INTO invoices (
       id, invoice_number, share_token, merchant_name, customer_name, customer_email,
       description, amount_ngn, status, quote_id, quote_json, demo, created_at,
-      updated_at, sent_at, paid_at, paid_intent_id
+      updated_at, sent_at, paid_at, paid_intent_id, checkout_attempt_id
     ) VALUES (
       ${sqlValue(invoice.id)}, ${sqlValue(invoice.invoiceNumber)}, ${sqlValue(invoice.shareToken)},
       ${sqlValue(invoice.merchantName)}, ${sqlValue(invoice.customerName)}, ${sqlValue(invoice.customerEmail)},
       ${sqlValue(invoice.description)}, ${Number(invoice.amountNgn)}, ${sqlValue(invoice.status)},
       ${sqlValue(invoice.quoteId)}, ${sqlValue(jsonValue(invoice.quote))}, ${invoice.demo ? 1 : 0},
       ${sqlValue(invoice.createdAt)}, ${sqlValue(invoice.updatedAt)}, ${sqlValue(invoice.sentAt)},
-      ${sqlValue(invoice.paidAt)}, ${sqlValue(invoice.paidIntentId)}
+      ${sqlValue(invoice.paidAt)}, ${sqlValue(invoice.paidIntentId)}, ${sqlValue(invoice.checkoutAttemptId)}
     ) ON CONFLICT(id) DO UPDATE SET
       invoice_number=excluded.invoice_number, share_token=excluded.share_token,
       merchant_name=excluded.merchant_name, customer_name=excluded.customer_name,
       customer_email=excluded.customer_email, description=excluded.description,
       amount_ngn=excluded.amount_ngn, status=excluded.status, quote_id=excluded.quote_id,
       quote_json=excluded.quote_json, demo=excluded.demo, updated_at=excluded.updated_at,
-      sent_at=excluded.sent_at, paid_at=excluded.paid_at, paid_intent_id=excluded.paid_intent_id;`;
-    await this.command(sql);
+      sent_at=excluded.sent_at, paid_at=excluded.paid_at, paid_intent_id=excluded.paid_intent_id,
+      checkout_attempt_id=excluded.checkout_attempt_id;`;
+    await this.write(sql);
   }
 
   async saveIntent(intent) {
@@ -131,7 +196,7 @@ export class SQLiteStore {
       id, invoice_id, quote_id, environment, status, asset, label, amount, decimals,
       mint, network, recipient, reference, expected_atomic, description, created_at,
       expires_at, message, transaction_signature, received_atomic, matched_by,
-      checked_signatures_json, qr_data_url, solana_pay_url
+      checked_signatures_json, qr_data_url, solana_pay_url, idempotency_key
     ) VALUES (
       ${sqlValue(intent.id)}, ${sqlValue(intent.invoiceId)}, ${sqlValue(intent.quoteId)},
       ${sqlValue(intent.environment)}, ${sqlValue(intent.status)}, ${sqlValue(intent.asset)},
@@ -141,16 +206,17 @@ export class SQLiteStore {
       ${sqlValue(intent.createdAt)}, ${sqlValue(intent.expiresAt)}, ${sqlValue(intent.message)},
       ${sqlValue(intent.transactionSignature)}, ${sqlValue(intent.receivedAmount)}, ${sqlValue(intent.matchedBy)},
       ${sqlValue(jsonValue([...intent.checkedSignatures]))}, ${sqlValue(intent.qrDataUrl)}, ${sqlValue(intent.solanaPayUrl)}
+      , ${sqlValue(intent.idempotencyKey)}
     ) ON CONFLICT(id) DO UPDATE SET
       status=excluded.status, message=excluded.message, transaction_signature=excluded.transaction_signature,
       received_atomic=excluded.received_atomic, matched_by=excluded.matched_by,
       checked_signatures_json=excluded.checked_signatures_json, qr_data_url=excluded.qr_data_url,
-      solana_pay_url=excluded.solana_pay_url;`;
-    await this.command(sql);
+      solana_pay_url=excluded.solana_pay_url, idempotency_key=excluded.idempotency_key;`;
+    await this.write(sql);
   }
 
   async event(invoiceId, type, status, detail = {}) {
-    await this.command(`INSERT INTO invoice_events (invoice_id, type, status, detail_json, created_at)
+    await this.write(`INSERT INTO invoice_events (invoice_id, type, status, detail_json, created_at)
       VALUES (${sqlValue(invoiceId)}, ${sqlValue(type)}, ${sqlValue(status)}, ${sqlValue(jsonValue(detail))}, ${sqlValue(new Date().toISOString())});`);
   }
 }

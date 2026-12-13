@@ -65,9 +65,11 @@ If every configured model fails, the app returns an explicit unavailable assessm
 
 Creating an invoice stores the merchant, customer, description, NGN amount, unique invoice number, share token, quote snapshot, AI decision, per-payment-method expiry, and timestamped history in SQLite. **Send invoice** marks it sent and attempts Resend only when `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, and `EMAIL_FROM` are configured. Without those credentials, the UI explicitly says that live email is unavailable while the share link and simulated inbox remain usable. The customer can refresh an expired shared quote; the selected payment method's expiry is enforced again on the server.
 
-The customer opens the same shared checkout, creates a persisted payment intent, and receives a receipt only after the appropriate verification path. Demo payment can update only demo invoices. Devnet/mainnet invoices cannot be marked paid by the simulation endpoint. The merchant **Invoices** view reads from SQLite, so status survives application restarts.
+The customer opens the same shared checkout, creates a persisted payment intent, and receives a receipt only after the appropriate verification path. Demo payment can update only demo invoices. Devnet/mainnet invoices cannot be marked paid by the simulation endpoint. The merchant **Invoices** view reads from SQLite, so status survives application restarts. Checkout and payment-intent requests carry durable idempotency keys, so rapid clicks and retried network requests reuse the same invoice or intent.
 
-The deployment host must keep the SQLite file on persistent writable disk. Set `NAIRABRIDGE_DB_PATH` when the platform does not preserve the project `data/` directory. This is intentionally a small single-process store, not an accounting system or separate payment gateway.
+The deployment host must keep the SQLite file on persistent writable disk. Set `NAIRABRIDGE_DB_PATH` when the platform does not preserve the project `data/` directory. SQLite runs in WAL mode with a per-connection busy timeout, short queued writes, and bounded lock retries. This is intentionally a small single-process store, not an accounting system or separate payment gateway.
+
+For demo quotes, the displayed method validity and enforced expiry are both at least five minutes so the judge journey has time to complete. Live quote validity remains the AI-selected method window. The overall quote and the selected method expiry are checked independently; an expired method cannot create a payment intent.
 
 ### Merchant access and demo boundaries
 
@@ -110,6 +112,10 @@ The listing permits individual and team entries, but it does not explicitly say 
 - Merchant auth checks rejected unauthenticated invoice-list access, accepted the local test session, and allowed invoice creation/send without exposing credentials.
 - Stopping and restarting the server restored the paid invoice, confirmed payment intent, quote, and event history from SQLite.
 - Playwright inspection at 1440×900 and 390×844 found the inbox, opened email, shop checkout, receipt, quote countdown, and mobile invoice list usable, with no horizontal overflow, visible mobile actions, and no page or console errors.
+- The first shop click now immediately renders a disabled `Preparing your checkout…` state; the same flow was exercised through a demo receipt and merchant `Paid` status.
+- Ten concurrent identical shop requests produced one persisted invoice and one quote; ten concurrent identical payment-intent requests produced one persisted intent; five independent requests remained independent.
+- A temporary exclusive SQLite lock was released during a request and the bounded busy-timeout/retry path completed successfully without a lock error; validation and oversized-request failures returned redacted consumer-safe messages with no SQL, filesystem path, stack, or credential data.
+- Method expiry checks matched the displayed validity exactly (the demo methods returned 300 seconds and expired after the same interval); the quote assessment expiry remains separate.
 - A non-funded devnet check created a `cluster=devnet` request and read-only status returned `awaiting_payment`; no signer or test transfer was used.
 - Real-money settlement was not initiated. Successful devnet transfer verification, underpayment, late-payment, duplicate-signature, ordinary-transfer fallback, and ambiguous-transfer cases remain implementation-tested but not exercised against a funded on-chain transaction because no devnet signer/test assets were supplied.
 

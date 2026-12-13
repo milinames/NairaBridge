@@ -124,7 +124,42 @@ const paymentIntents = new Map();
 const consumedSignatures = new Map();
 const invoices = new Map();
 const invoiceTokens = new Map();
+const inFlightCheckoutAttempts = new Map();
 const store = new SQLiteStore(storagePath);
+
+function errorClass(error) {
+  const detail = String(error?.stderr || error?.message || "").toLowerCase();
+  if (detail.includes("database is locked") || detail.includes("database table is locked") || detail.includes("busy")) return "sqlite_busy";
+  if (detail.includes("sqlite") || detail.includes("constraint") || detail.includes("prepare")) return "sqlite_error";
+  if (detail.includes("abort") || detail.includes("timeout") || detail.includes("fetch failed")) return "upstream_timeout";
+  return "request_failed";
+}
+
+function logFailure(scope, error, metadata = "") {
+  const suffix = metadata ? ` ${metadata}` : "";
+  console.warn(`[${scope}] status=failed class=${errorClass(error)}${suffix}`);
+}
+
+function publicError(message, status, code = "REQUEST_FAILED") {
+  const error = new Error(message);
+  error.status = status;
+  error.code = code;
+  error.publicMessage = message;
+  return error;
+}
+
+function respondError(res, error, fallback, fallbackStatus = 500, fallbackCode = "REQUEST_FAILED") {
+  const classification = errorClass(error);
+  const retryable = classification === "sqlite_busy" || classification === "upstream_timeout" || Number(error?.status) === 503;
+  const status = Number(error?.status) || (retryable ? 503 : fallbackStatus);
+  const message = error?.publicMessage || ([400, 401, 409, 422].includes(status) ? String(error?.message || fallback) : fallback);
+  return json(res, status, { code: error?.code || (retryable ? "TEMPORARY_UNAVAILABLE" : fallbackCode), error: message, retryable });
+}
+
+function normalizeRequestKey(value) {
+  const key = String(value || "").trim();
+  return /^[A-Za-z0-9._:-]{8,160}$/.test(key) ? key : "";
+}
 
 const BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
@@ -222,6 +257,14 @@ function invoicePublic(invoice, { customer = false } = {}) {
 }
 
 function invoiceFromRow(row) {
+  const storedQuote = row.quote_json ? JSON.parse(row.quote_json) : null;
+  if (storedQuote?.createdAt) {
+    for (const method of storedQuote.methods || []) {
+      if (!method?.expiresAt || !method.quoteValiditySeconds) continue;
+      const effectiveSeconds = Math.round((Date.parse(method.expiresAt) - Date.parse(storedQuote.createdAt)) / 1000);
+      if (effectiveSeconds > 0 && effectiveSeconds !== method.quoteValiditySeconds) method.quoteValiditySeconds = effectiveSeconds;
+    }
+  }
   const invoice = {
     id: row.id,
     invoiceNumber: row.invoice_number,
@@ -234,13 +277,14 @@ function invoiceFromRow(row) {
     amountNgn: Number(row.amount_ngn),
     status: row.status,
     quoteId: row.quote_id,
-    quote: row.quote_json ? JSON.parse(row.quote_json) : null,
+    quote: storedQuote,
     demo: Boolean(row.demo),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     sentAt: row.sent_at,
     paidAt: row.paid_at,
     paidIntentId: row.paid_intent_id,
+    checkoutAttemptId: row.checkout_attempt_id || null,
   };
   return invoice;
 }
@@ -271,7 +315,25 @@ function intentFromRow(row) {
     checkedSignatures: new Set(row.checked_signatures_json ? JSON.parse(row.checked_signatures_json) : []),
     qrDataUrl: row.qr_data_url,
     solanaPayUrl: row.solana_pay_url,
+    idempotencyKey: row.idempotency_key || null,
   };
+}
+
+function hydrateInvoice(rowOrInvoice) {
+  if (!rowOrInvoice) return null;
+  const invoice = rowOrInvoice.id && rowOrInvoice.invoice_number ? invoiceFromRow(rowOrInvoice) : rowOrInvoice;
+  invoices.set(invoice.id, invoice);
+  invoiceTokens.set(invoice.shareToken, invoice.id);
+  if (invoice.quote) quotes.set(invoice.quote.quoteId, invoice.quote);
+  return invoice;
+}
+
+function hydrateIntent(rowOrIntent) {
+  if (!rowOrIntent) return null;
+  const intent = rowOrIntent.id && rowOrIntent.invoice_id ? intentFromRow(rowOrIntent) : rowOrIntent;
+  paymentIntents.set(intent.id, intent);
+  if (intent.status === "confirmed" && intent.transactionSignature) consumedSignatures.set(intent.transactionSignature, intent.id);
+  return intent;
 }
 
 async function persistInvoice(invoice) {
@@ -300,15 +362,10 @@ async function updateInvoiceFromIntent(intent, eventType = "payment_status") {
 async function restorePersistentState() {
   const state = await store.loadState();
   for (const row of state.invoices) {
-    const invoice = invoiceFromRow(row);
-    invoices.set(invoice.id, invoice);
-    invoiceTokens.set(invoice.shareToken, invoice.id);
-    if (invoice.quote) quotes.set(invoice.quote.quoteId, invoice.quote);
+    hydrateInvoice(row);
   }
   for (const row of state.intents) {
-    const intent = intentFromRow(row);
-    paymentIntents.set(intent.id, intent);
-    if (intent.status === "confirmed" && intent.transactionSignature) consumedSignatures.set(intent.transactionSignature, intent.id);
+    hydrateIntent(row);
   }
   console.log(`[storage] sqlite_ready invoices=${invoices.size} payment_intents=${paymentIntents.size}`);
 }
@@ -562,7 +619,7 @@ async function assessMarket(snapshot, scenario = "live") {
       console.log(`[ai] provider=${candidate.provider} model=${candidate.model} status=ok`);
       return assessment;
     } catch (error) {
-      console.warn(`[ai] provider=${candidate.provider} model=${candidate.model} status=failed reason=${error.message}`);
+      logFailure("ai", error, `provider=${candidate.provider} model=${candidate.model}`);
     }
   }
   return { available: false, provider: null, model: null, reason: "Configured AI models did not return a valid structured assessment." };
@@ -609,7 +666,7 @@ function quoteMethods(amountNgn, snapshot, assessment) {
   ];
 }
 
-function activityLog(snapshot, assessment) {
+function activityLog(snapshot, assessment, simulated = false) {
   const rows = [
     { label: "Market checked", detail: snapshot.simulated ? "A clearly labelled demo scenario was loaded." : "Current CoinGecko price and market context checked." },
     { label: "Payment choices reviewed", detail: "USDT, USDC and SOL were compared with this naira invoice." },
@@ -617,7 +674,7 @@ function activityLog(snapshot, assessment) {
   if (assessment?.available) {
     const sol = assessment.options.SOL;
     if (sol.status === "restricted") rows.push({ label: "SOL paused", detail: "SOL is unavailable for this quote because the market looks less stable." });
-    else rows.push({ label: "SOL quote ready", detail: `${sol.quoteValiditySeconds}-second quote window selected.` });
+    else rows.push({ label: "SOL quote ready", detail: `${simulated ? Math.max(300, sol.quoteValiditySeconds) : sol.quoteValiditySeconds}-second quote window selected.` });
     rows.push({ label: "Stablecoin option selected", detail: `${assessment.settlementPreference} has the steadier quote preference for this market read.` });
   } else {
     rows.push({ label: "Crypto options paused", detail: "Payment safety could not complete a market check, so crypto quotes were not issued." });
@@ -787,7 +844,7 @@ async function inspectPaymentTransaction(intent, signature, matchedBy) {
     if (!result) return null;
     return { ...result, matchedBy };
   } catch (error) {
-    console.warn(`[payment] verify_failed intent=${intent.id} reason=${error.message}`);
+    logFailure("payment_verify", error, `intent=${intent.id}`);
     return null;
   }
 }
@@ -907,29 +964,56 @@ function invoiceNumber() {
   return `NB-${date}-${randomBytes(4).toString("hex").toUpperCase()}`;
 }
 
-async function createInvoiceQuote(body, { demo = false, origin = publicBaseUrl, existingInvoice = null } = {}) {
+async function createInvoiceQuote(body, options = {}) {
+  const checkoutAttemptId = normalizeRequestKey(options.checkoutAttemptId);
+  if (!checkoutAttemptId) return createInvoiceQuoteCore(body, options);
+  const inMemory = [...invoices.values()].find((invoice) => invoice.checkoutAttemptId === checkoutAttemptId);
+  const existingRow = inMemory || await store.findInvoiceByCheckoutAttempt(checkoutAttemptId);
+  if (existingRow) {
+    const invoice = hydrateInvoice(existingRow);
+    const quote = quotes.get(invoice.quoteId) || invoice.quote;
+    if (quote) return { invoice, quote };
+  }
+  const pending = inFlightCheckoutAttempts.get(checkoutAttemptId);
+  if (pending) return pending;
+  const operation = createInvoiceQuoteCore(body, { ...options, checkoutAttemptId });
+  inFlightCheckoutAttempts.set(checkoutAttemptId, operation);
+  try {
+    return await operation;
+  } finally {
+    if (inFlightCheckoutAttempts.get(checkoutAttemptId) === operation) inFlightCheckoutAttempts.delete(checkoutAttemptId);
+  }
+}
+
+async function createInvoiceQuoteCore(body, { demo = false, origin = publicBaseUrl, existingInvoice = null, checkoutAttemptId = "" } = {}) {
   const simulated = demo || paymentEnvironment === "demo";
+  const normalizedAttemptId = normalizeRequestKey(checkoutAttemptId);
+  if (normalizedAttemptId && !existingInvoice) {
+    const inMemory = [...invoices.values()].find((invoice) => invoice.checkoutAttemptId === normalizedAttemptId);
+    const existingRow = inMemory || await store.findInvoiceByCheckoutAttempt(normalizedAttemptId);
+    if (existingRow) {
+      const invoice = hydrateInvoice(existingRow);
+      const quote = quotes.get(invoice.quoteId) || invoice.quote;
+      if (quote) return { invoice, quote };
+    }
+  }
   const amountNgn = Number(body.amountNgn);
   if (!Number.isFinite(amountNgn) || amountNgn <= 0 || amountNgn > 100_000_000) {
-    const error = new Error("Enter a valid amount between ₦1 and ₦100,000,000.");
-    error.status = 400;
-    throw error;
+    throw publicError("Enter a valid amount between ₦1 and ₦100,000,000.", 400, "INVALID_INVOICE");
   }
   const merchantName = String(body.businessName || "NairaBridge merchant").trim().slice(0, 80);
   const customerName = String(body.customerName || body.customer || "").trim().slice(0, 120);
   const customerEmail = String(body.customerEmail || body.email || "").trim().slice(0, 180);
   const description = String(body.description || "Payment").trim().slice(0, 140);
   if (!merchantName || !customerName || !/^\S+@\S+\.\S+$/.test(customerEmail) || !description) {
-    const error = new Error("Business name, customer name, customer email and description are required.");
-    error.status = 400;
-    throw error;
+    throw publicError("Business name, customer name, customer email and description are required.", 400, "INVALID_INVOICE");
   }
 
   let snapshot;
   try {
     snapshot = await getMarketSnapshot({ force: true });
   } catch (error) {
-    if (!simulated) throw Object.assign(new Error("Live CoinGecko market data is unavailable, so a crypto quote was not issued."), { status: 503 });
+    if (!simulated) throw publicError("Live CoinGecko market data is unavailable, so a crypto quote was not issued.", 503, "MARKET_DATA_UNAVAILABLE");
     snapshot = simulatedSnapshot("normal");
   }
   const assessment = await assessMarket(snapshot, simulated ? "demo-invoice" : "live");
@@ -939,12 +1023,18 @@ async function createInvoiceQuote(body, { demo = false, origin = publicBaseUrl, 
   const validity = simulated && assessedValidity ? Math.max(300, assessedValidity) : assessedValidity;
   const createdAt = new Date().toISOString();
   const overallExpiresAt = validity ? new Date(Date.parse(createdAt) + validity * 1000).toISOString() : null;
-  const methodsWithExpiry = methods.map((method) => ({
-    ...method,
-    expiresAt: method.quoteValiditySeconds
-      ? new Date(Date.parse(createdAt) + (simulated ? Math.max(300, method.quoteValiditySeconds) : method.quoteValiditySeconds) * 1000).toISOString()
-      : overallExpiresAt,
-  }));
+  const methodsWithExpiry = methods.map((method) => {
+    const effectiveValidity = method.quoteValiditySeconds
+      ? (simulated ? Math.max(300, method.quoteValiditySeconds) : method.quoteValiditySeconds)
+      : null;
+    return {
+      ...method,
+      quoteValiditySeconds: effectiveValidity,
+      expiresAt: effectiveValidity
+        ? new Date(Date.parse(createdAt) + effectiveValidity * 1000).toISOString()
+        : overallExpiresAt,
+    };
+  });
   const invoice = existingInvoice || {
     id: `inv_${randomUUID()}`,
     invoiceNumber: invoiceNumber(),
@@ -964,12 +1054,14 @@ async function createInvoiceQuote(body, { demo = false, origin = publicBaseUrl, 
     sentAt: null,
     paidAt: null,
     paidIntentId: null,
+    checkoutAttemptId: normalizedAttemptId || null,
   };
   if (existingInvoice) {
     invoice.quoteId = quoteId;
     invoice.quote = null;
     invoice.updatedAt = createdAt;
     invoice.status = invoice.status === "paid" ? "paid" : invoice.sentAt ? "sent" : "pending";
+    invoice.checkoutAttemptId = invoice.checkoutAttemptId || normalizedAttemptId || null;
   }
   invoice.shareLink = `${origin.replace(/\/$/, "")}/?invoice=${encodeURIComponent(invoice.shareToken)}`;
   const quote = {
@@ -986,14 +1078,26 @@ async function createInvoiceQuote(body, { demo = false, origin = publicBaseUrl, 
     snapshot,
     assessment,
     methods: methodsWithExpiry,
-    activity: activityLog(snapshot, assessment),
+    activity: activityLog(snapshot, assessment, simulated),
     invoice: invoicePublic(invoice),
   };
   invoice.quote = quote;
   quotes.set(quoteId, quote);
   invoices.set(invoice.id, invoice);
   invoiceTokens.set(invoice.shareToken, invoice.id);
-  await persistInvoice(invoice);
+  try {
+    await persistInvoice(invoice);
+  } catch (error) {
+    if (normalizedAttemptId && errorClass(error) === "sqlite_error") {
+      const duplicate = await store.findInvoiceByCheckoutAttempt(normalizedAttemptId);
+      if (duplicate) {
+        const duplicateInvoice = hydrateInvoice(duplicate);
+        const duplicateQuote = quotes.get(duplicateInvoice.quoteId) || duplicateInvoice.quote;
+        if (duplicateQuote) return { invoice: duplicateInvoice, quote: duplicateQuote };
+      }
+    }
+    throw error;
+  }
   await store.event(invoice.id, existingInvoice ? "quote_refreshed" : "invoice_created", invoice.status, { invoiceNumber: invoice.invoiceNumber, demo: simulated });
   return { invoice, quote };
 }
@@ -1002,10 +1106,11 @@ async function handleQuote(req, res) {
   if (!requireMerchant(req, res)) return;
   const body = await readBody(req);
   try {
-    const { quote } = await createInvoiceQuote(body, { origin: requestOrigin(req) });
+    const { quote } = await createInvoiceQuote(body, { origin: requestOrigin(req), checkoutAttemptId: body.checkoutAttemptId || req.headers["idempotency-key"] });
     return json(res, 200, quote);
   } catch (error) {
-    return json(res, error.status || 500, { code: error.status === 503 ? "MARKET_DATA_UNAVAILABLE" : undefined, error: error.message || "Unable to create invoice." });
+    logFailure("invoice_quote", error);
+    return respondError(res, error, "We couldn't prepare your invoice quote. Please try again.", 500, "QUOTE_UNAVAILABLE");
   }
 }
 
@@ -1043,7 +1148,7 @@ async function sendInvoiceEmail(invoice) {
     console.log(`[email] invoice=${invoice.invoiceNumber} provider=resend status=delivered`);
     return { configured: true, delivered: true, provider: "resend", reason: "Invoice email sent." };
   } catch (error) {
-    console.warn(`[email] invoice=${invoice.invoiceNumber} provider=resend status=failed reason=${error.message}`);
+    logFailure("email", error, `invoice=${invoice.invoiceNumber} provider=resend`);
     return { configured: true, delivered: false, provider: "resend", reason: "The email provider did not accept the message. The shareable link remains available." };
   }
 }
@@ -1091,7 +1196,8 @@ async function handleRefreshSharedInvoice(req, res, token) {
     }, { demo: invoice.demo, origin: requestOrigin(req), existingInvoice: invoice });
     return json(res, 200, { simulated: refreshed.demo, invoice: invoicePublic(refreshed, { customer: true }), quote: customerQuote(quote, refreshed) });
   } catch (error) {
-    return json(res, error.status || 503, { error: error.message || "This invoice quote could not be refreshed." });
+    logFailure("quote_refresh", error);
+    return respondError(res, error, "We couldn't refresh this quote. Please try again.", 503, "QUOTE_UNAVAILABLE");
   }
 }
 
@@ -1104,14 +1210,15 @@ async function handleDemoShopQuote(req, res) {
       customerEmail: "demo.shopper@example.test",
       description: String(body.description || "Sample Nigerian storefront order"),
       amountNgn: body.amountNgn,
-    }, { demo: true, origin: requestOrigin(req) });
+    }, { demo: true, origin: requestOrigin(req), checkoutAttemptId: body.checkoutAttemptId || req.headers["idempotency-key"] });
     invoice.sentAt = invoice.sentAt || new Date().toISOString();
     invoice.status = "sent";
     await persistInvoice(invoice);
     await store.event(invoice.id, "demo_shop_order_created", invoice.status, { simulated: true });
     return json(res, 200, { simulated: true, invoice: invoicePublic(invoice, { customer: true }), quote: customerQuote(quote, invoice) });
   } catch (error) {
-    return json(res, error.status || 503, { error: error.message || "The shop demo is unavailable." });
+    logFailure("shop_checkout", error);
+    return respondError(res, error, "We couldn't prepare your checkout. Please try again.", 503, "CHECKOUT_UNAVAILABLE");
   }
 }
 
@@ -1134,10 +1241,15 @@ async function seedDemoInbox() {
 
 async function handleDemoInbox(res) {
   try {
-    const invoice = await seedDemoInbox();
-    return json(res, 200, { simulated: true, emailConfigured: emailProvider === "resend" && Boolean(emailApiKey) && Boolean(emailFrom), invoices: [invoicePublic(invoice)], message: "Simulated customer inbox — no email was sent." });
+    await seedDemoInbox();
+    const inboxInvoices = [...invoices.values()]
+      .filter((invoice) => invoice.demo && invoice.sentAt)
+      .sort((a, b) => Date.parse(b.sentAt || b.createdAt) - Date.parse(a.sentAt || a.createdAt))
+      .slice(0, 20);
+    return json(res, 200, { simulated: true, emailConfigured: emailProvider === "resend" && Boolean(emailApiKey) && Boolean(emailFrom), invoices: inboxInvoices.map((invoice) => invoicePublic(invoice)), message: "Simulated customer inbox — no email was sent." });
   } catch (error) {
-    return json(res, error.status || 503, { error: error.message || "The simulated inbox is unavailable." });
+    logFailure("demo_inbox", error);
+    return respondError(res, error, "We couldn't load the demo inbox. Please try again.", 503, "INBOX_UNAVAILABLE");
   }
 }
 
@@ -1178,7 +1290,15 @@ async function handlePaymentIntent(req, res) {
   if (!quote) return json(res, 404, { error: "This quote is no longer available. Create a new invoice." });
   const method = quote.methods.find((item) => item.id === body.method);
   if (!method || !method.available) return json(res, 409, { error: "That payment method is not available for this quote." });
-  const methodExpiresAt = method.expiresAt || quote.expiresAt;
+  const idempotencyKey = normalizeRequestKey(body.idempotencyKey || req.headers["idempotency-key"]) || `quote:${quote.quoteId}:method:${method.id}`;
+  const existingMemory = [...paymentIntents.values()].find((intent) => intent.idempotencyKey === idempotencyKey);
+  const existingRow = existingMemory || await store.findIntentByIdempotencyKey(idempotencyKey);
+  if (existingRow) {
+    const existingIntent = hydrateIntent(existingRow);
+    return json(res, 200, { status: existingIntent.status, paymentIntent: publicIntent(existingIntent) });
+  }
+  const expirations = [method.expiresAt, quote.expiresAt].filter(Boolean).map((value) => Date.parse(value)).filter(Number.isFinite);
+  const methodExpiresAt = expirations.length ? new Date(Math.min(...expirations)).toISOString() : null;
   if (methodExpiresAt && Date.parse(methodExpiresAt) <= Date.now()) return json(res, 409, { error: "This payment quote has expired. Refresh the quote to continue." });
   const invoice = invoices.get(quote.invoiceId);
   if (!invoice) return json(res, 404, { error: "Invoice record not found." });
@@ -1213,11 +1333,24 @@ async function handlePaymentIntent(req, res) {
     receivedAmount: null,
     matchedBy: null,
     checkedSignatures: new Set(),
+    idempotencyKey,
   };
   intent.solanaPayUrl = !isBank && environment !== "demo" && isPublicKey(intent.recipient) ? paymentRequestUrl(intent) : null;
   intent.qrDataUrl = intent.solanaPayUrl ? await QRCode.toDataURL(intent.solanaPayUrl, { width: 280, margin: 1, errorCorrectionLevel: "M" }) : null;
   paymentIntents.set(intent.id, intent);
-  await persistIntent(intent);
+  try {
+    await persistIntent(intent);
+  } catch (error) {
+    paymentIntents.delete(intent.id);
+    if (errorClass(error) === "sqlite_error") {
+      const duplicate = await store.findIntentByIdempotencyKey(idempotencyKey);
+      if (duplicate) {
+        const duplicateIntent = hydrateIntent(duplicate);
+        return json(res, 200, { status: duplicateIntent.status, paymentIntent: publicIntent(duplicateIntent) });
+      }
+    }
+    throw error;
+  }
   if (invoice.status === "pending" || invoice.status === "sent") {
     invoice.status = "awaiting_payment";
     await persistInvoice(invoice);
@@ -1235,7 +1368,7 @@ async function handlePaymentStatus(url, res) {
       await verifyPayment(intent);
     } catch (error) {
       intent.message = "Solana verification is temporarily unavailable. Try again shortly.";
-      console.warn(`[payment] scan_failed intent=${intent.id} reason=${error.message}`);
+      logFailure("payment_scan", error, `intent=${intent.id}`);
     }
   }
   await persistIntent(intent);
@@ -1329,8 +1462,8 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET") return await serveStatic(req, res, url);
     return json(res, 405, { error: "Method not allowed" });
   } catch (error) {
-    console.error(`[server] ${error.message}`);
-    return json(res, 500, { error: "The request could not be completed." });
+    logFailure("server", error);
+    return respondError(res, error, "We couldn't complete that request. Please try again.", 500, "REQUEST_FAILED");
   }
 });
 
@@ -1339,6 +1472,6 @@ try {
   await restorePersistentState();
   server.listen(PORT, () => console.log(`NairaBridge running at http://localhost:${PORT} environment=${paymentEnvironment}`));
 } catch (error) {
-  console.error(`[storage] sqlite_startup_failed reason=${error.message}`);
+  logFailure("storage_startup", error);
   process.exitCode = 1;
 }

@@ -40,6 +40,9 @@ const state = {
   shopMode: false,
   shopSelection: "woven-tote",
   shopOrder: null,
+  shopCheckoutAttemptId: "",
+  invoiceAttemptId: "",
+  paymentAttemptId: "",
 };
 
 const app = document.querySelector("#app");
@@ -47,6 +50,21 @@ const $ = (selector) => document.querySelector(selector);
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#039;", '"': "&quot;" }[character]));
+}
+
+function requestId(prefix) {
+  const suffix = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return `${prefix}_${suffix}`;
+}
+
+function friendlyError(error, fallback = "We couldn't complete that request. Please try again.") {
+  if (error?.code === "AUTH_REQUIRED") return "Your merchant session expired. Sign in again.";
+  if (error?.code === "AUTH_INVALID") return "That merchant password is not correct.";
+  if (error?.code === "MERCHANT_AUTH_NOT_CONFIGURED") return "Merchant access is not configured on this deployment.";
+  if (error?.code === "INVALID_INVOICE") return error.safeMessage || "Check the invoice details and try again.";
+  if (error?.code === "MARKET_DATA_UNAVAILABLE") return "Live market data is unavailable. Please try again shortly.";
+  if (error?.retryable || error?.code === "TEMPORARY_UNAVAILABLE" || error?.code === "CHECKOUT_UNAVAILABLE") return fallback;
+  return error?.safeMessage || fallback;
 }
 
 function formatNaira(value) {
@@ -293,7 +311,7 @@ function selectedShopProduct() {
 
 function renderShop() {
   const selected = selectedShopProduct();
-  return shell(`<section class="tool-page page-width shop-page"><button class="back-link" data-action="home">${icon("back")} Back to NairaBridge</button><div class="shop-brand-line"><span class="shop-logo">KM</span><div><div class="eyebrow">Sample Nigerian storefront</div><h1>Kora Market</h1><p>Lagos-made essentials, priced in naira.</p></div><span class="shop-demo-tag">Demo shop</span></div><div class="shop-layout"><section class="shop-products"><div class="section-heading compact-heading"><div><span class="mini-label">Shop the collection</span><h2>Choose one item</h2></div><p>Bank transfer is shown as a simulated option. Crypto checkout uses the same NairaBridge quote and payment engine.</p></div>${shopProducts.map((product) => `<button class="shop-product ${product.id === selected.id ? "selected" : ""}" data-action="select-product" data-product="${product.id}"><span class="shop-product-image">${product.id === "woven-tote" ? "WT" : product.id === "ceramic-cup" ? "CC" : "LS"}</span><span><strong>${escapeHtml(product.name)}</strong><small>${escapeHtml(product.detail)}</small></span><b>${formatNaira(product.price)}</b></button>`).join("")}</section><aside class="shop-cart"><div class="shop-cart-head"><span class="shop-cart-icon">${icon("inbox")}</span><span><strong>Your order</strong><small>Demo cart · 1 item</small></span></div><div class="cart-line"><span>${escapeHtml(selected.name)}</span><strong>${formatNaira(selected.price)}</strong></div><div class="cart-line muted"><span>Delivery</span><span>Included</span></div><div class="shop-total"><span>Order total</span><strong>${formatNaira(selected.price)}</strong></div><div class="shop-pay-choice"><span class="choice-icon">₦</span><span><strong>Bank transfer</strong><small>Simulated option</small></span></div><div class="shop-pay-choice chosen"><span class="choice-icon">S</span><span><strong>Pay with crypto</strong><small>Powered by NairaBridge</small></span></div><button class="primary-button full-width" data-action="shop-pay">Pay with crypto — Powered by NairaBridge ${icon("arrow")}</button><div class="demo-disclosure">${icon("pulse")} Demo order only. No funds move.</div></aside></div></section>`, { compact: true });
+  return shell(`<section class="tool-page page-width shop-page"><button class="back-link" data-action="home">${icon("back")} Back to NairaBridge</button><div class="shop-brand-line"><span class="shop-logo">KM</span><div><div class="eyebrow">Sample Nigerian storefront</div><h1>Kora Market</h1><p>Lagos-made essentials, priced in naira.</p></div><span class="shop-demo-tag">Demo shop</span></div><div class="shop-layout"><section class="shop-products"><div class="section-heading compact-heading"><div><span class="mini-label">Shop the collection</span><h2>Choose one item</h2></div><p>Bank transfer is shown as a simulated option. Crypto checkout uses the same NairaBridge quote and payment engine.</p></div>${shopProducts.map((product) => `<button class="shop-product ${product.id === selected.id ? "selected" : ""}" data-action="select-product" data-product="${product.id}"><span class="shop-product-image">${product.id === "woven-tote" ? "WT" : product.id === "ceramic-cup" ? "CC" : "LS"}</span><span><strong>${escapeHtml(product.name)}</strong><small>${escapeHtml(product.detail)}</small></span><b>${formatNaira(product.price)}</b></button>`).join("")}</section><aside class="shop-cart"><div class="shop-cart-head"><span class="shop-cart-icon">${icon("inbox")}</span><span><strong>Your order</strong><small>Demo cart · 1 item</small></span></div><div class="cart-line"><span>${escapeHtml(selected.name)}</span><strong>${formatNaira(selected.price)}</strong></div><div class="cart-line muted"><span>Delivery</span><span>Included</span></div><div class="shop-total"><span>Order total</span><strong>${formatNaira(selected.price)}</strong></div><div class="shop-pay-choice"><span class="choice-icon">₦</span><span><strong>Bank transfer</strong><small>Simulated option</small></span></div><div class="shop-pay-choice chosen"><span class="choice-icon">S</span><span><strong>Pay with crypto</strong><small>Powered by NairaBridge</small></span></div><button class="primary-button full-width" data-action="shop-pay" ${state.paymentLoading ? "disabled" : ""}>${state.paymentLoading ? '<span class="spinner"></span> Preparing your checkout…' : state.paymentError ? "Try checkout again" : `Pay with crypto — Powered by NairaBridge ${icon("arrow")}`}</button>${state.paymentError ? `<div class="form-error" role="alert">${escapeHtml(state.paymentError)}</div>` : ""}<div class="demo-disclosure">${icon("pulse")} Demo order only. No funds move.</div></aside></div></section>`, { compact: true });
 }
 
 function renderCheckout() {
@@ -382,9 +400,16 @@ function render() {
 }
 
 async function api(path, options = {}) {
-  const response = await fetch(path, { headers: { "Content-Type": "application/json" }, ...options });
+  const response = await fetch(path, { ...options, headers: { "Content-Type": "application/json", ...(options.headers || {}) } });
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) { const error = new Error(body.error || "Something went wrong."); error.code = body.code; throw error; }
+  if (!response.ok) {
+    const error = new Error(response.status >= 500 ? "The request could not be completed." : (body.error || "Something went wrong."));
+    error.code = body.code;
+    error.retryable = Boolean(body.retryable) || response.status >= 500;
+    error.safeMessage = response.status >= 500 ? "The request could not be completed." : String(body.error || "Something went wrong.");
+    error.status = response.status;
+    throw error;
+  }
   return body;
 }
 
@@ -426,7 +451,7 @@ async function login(form) {
     if (action === "invoices") await loadInvoices();
     else { state.view = "invoice"; render(); setTimeout(() => $("#businessName")?.focus(), 50); }
   } catch (error) {
-    state.authError = error.message;
+    state.authError = friendlyError(error, "We couldn't sign you in. Please try again.");
     state.authLoading = false;
     render();
   }
@@ -440,14 +465,16 @@ async function logout() {
 }
 
 async function startShopCheckout() {
+  if (state.paymentLoading) return;
   const product = selectedShopProduct();
+  state.shopCheckoutAttemptId ||= requestId("shop");
   state.paymentLoading = true;
   state.paymentError = "";
   state.shopMode = true;
   state.shopOrder = product;
   render();
   try {
-    const result = await api("/api/demo/shop-quote", { method: "POST", body: JSON.stringify({ amountNgn: product.price, description: product.name, customerName: "Demo Shopper" }) });
+    const result = await api("/api/demo/shop-quote", { method: "POST", headers: { "Idempotency-Key": state.shopCheckoutAttemptId }, body: JSON.stringify({ amountNgn: product.price, description: product.name, customerName: "Demo Shopper", checkoutAttemptId: state.shopCheckoutAttemptId }) });
     state.quote = result.quote;
     state.invoiceMeta = result.invoice;
     state.selectedMethod = result.quote.methods.find((method) => method.available && method.type === "crypto")?.id || "bank";
@@ -457,8 +484,9 @@ async function startShopCheckout() {
     state.customerMode = true;
     state.shareToken = "";
     state.view = "checkout";
+    state.shopCheckoutAttemptId = "";
   } catch (error) {
-    state.paymentError = error.message;
+    state.paymentError = friendlyError(error, "We couldn't prepare your checkout. Please try again.");
     state.view = "shop";
   } finally {
     state.paymentLoading = false;
@@ -467,6 +495,7 @@ async function startShopCheckout() {
 }
 
 async function refreshQuote() {
+  if (state.paymentLoading) return;
   if (state.shopMode) return startShopCheckout();
   if (!state.shareToken) return;
   state.paymentLoading = true;
@@ -476,10 +505,11 @@ async function refreshQuote() {
     state.quote = result.quote;
     state.invoiceMeta = result.invoice;
     state.paymentIntent = null;
+    state.paymentAttemptId = "";
     state.quoteExpired = false;
     state.selectedMethod = result.quote.methods.find((method) => method.available)?.id || "bank";
   } catch (error) {
-    state.paymentError = error.message;
+    state.paymentError = friendlyError(error, "We couldn't refresh this quote. Please try again.");
   } finally {
     state.paymentLoading = false;
     render();
@@ -575,7 +605,7 @@ async function loadDemo(scenario = state.demoScenario) {
     state.demoData = await api(`/api/demo?scenario=${encodeURIComponent(scenario)}`);
   } catch (error) {
     state.demoData = null;
-    state.demoError = error.message;
+    state.demoError = friendlyError(error, "We couldn't load the market check. Please try again.");
   } finally {
     state.demoLoading = false;
     render();
@@ -583,21 +613,24 @@ async function loadDemo(scenario = state.demoScenario) {
 }
 
 async function createQuote(form) {
+  if (state.invoiceLoading) return;
   state.invoice = Object.fromEntries(new FormData(form).entries());
+  state.invoiceAttemptId ||= requestId("invoice");
   state.invoiceLoading = true;
   state.quoteError = "";
   render();
   try {
-    state.quote = await api("/api/quote", { method: "POST", body: JSON.stringify(state.invoice) });
+    state.quote = await api("/api/quote", { method: "POST", headers: { "Idempotency-Key": state.invoiceAttemptId }, body: JSON.stringify({ ...state.invoice, checkoutAttemptId: state.invoiceAttemptId }) });
     const firstAvailable = state.quote.methods.find((method) => method.available);
     state.selectedMethod = firstAvailable?.id || "bank";
     state.invoiceMeta = state.quote.invoice;
     state.sendNotice = "";
     state.customerMode = false;
     state.view = "invoice-created";
+    state.invoiceAttemptId = "";
   } catch (error) {
     if (error.code === "AUTH_REQUIRED") { state.authenticated = false; state.pendingMerchantAction = "create"; state.view = "auth"; state.authError = "Your merchant session expired. Sign in again."; }
-    else state.quoteError = error.message;
+    else state.quoteError = friendlyError(error, "We couldn't prepare your invoice quote. Please try again.");
   } finally {
     state.invoiceLoading = false;
     render();
@@ -613,7 +646,7 @@ async function loadInvoices() {
     state.invoices = result.invoices || [];
   } catch (error) {
     if (error.code === "AUTH_REQUIRED") { state.authenticated = false; state.pendingMerchantAction = "invoices"; state.view = "auth"; state.authError = "Your merchant session expired. Sign in again."; }
-    else state.quoteError = error.message;
+    else state.quoteError = friendlyError(error, "We couldn't load your invoices. Please try again.");
   } finally {
     state.listLoading = false;
     render();
@@ -628,7 +661,7 @@ async function loadInbox() {
     state.inbox = await api("/api/demo/inbox");
     if (!state.inboxOpenId && state.inbox?.invoices?.[0]) state.inboxOpenId = state.inbox.invoices[0].id;
   } catch (error) {
-    state.quoteError = error.message;
+    state.quoteError = friendlyError(error, "We couldn't load the demo inbox. Please try again.");
   } finally {
     state.listLoading = false;
     render();
@@ -638,6 +671,7 @@ async function loadInbox() {
 async function openSharedInvoice(token) {
   state.paymentError = "";
   state.paymentIntent = null;
+  state.paymentAttemptId = "";
   state.customerMode = true;
   state.shopMode = false;
   state.shareToken = token;
@@ -650,14 +684,14 @@ async function openSharedInvoice(token) {
     state.selectedMethod = firstAvailable?.id || "bank";
     state.view = "checkout";
   } catch (error) {
-    state.quoteError = error.message;
+    state.quoteError = friendlyError(error, "We couldn't open this invoice. Please try again.");
     state.view = "home";
   }
   render();
 }
 
 async function sendInvoice() {
-  if (!state.invoiceMeta) return;
+  if (!state.invoiceMeta || state.sendLoading) return;
   state.sendLoading = true;
   state.sendNotice = "";
   render();
@@ -667,7 +701,7 @@ async function sendInvoice() {
     state.sendNotice = result.email?.delivered ? "Invoice email sent. The same payment link is also ready to share." : (result.email?.reason || "Invoice marked as sent; share the link or use the simulated inbox.");
   } catch (error) {
     if (error.code === "AUTH_REQUIRED") { state.authenticated = false; state.pendingMerchantAction = "create"; state.view = "auth"; state.authError = "Your merchant session expired. Sign in again."; }
-    else state.sendNotice = error.message;
+    else state.sendNotice = friendlyError(error, "We couldn't send the invoice. The shareable link is still available.");
   } finally {
     state.sendLoading = false;
     render();
@@ -675,19 +709,20 @@ async function sendInvoice() {
 }
 
 async function pay() {
-  if (!state.quote) return;
+  if (!state.quote || state.paymentLoading || state.paymentIntent) return;
   if (Date.parse(activeExpiration()) <= Date.now()) { state.quoteExpired = true; state.paymentError = "This payment quote has expired. Refresh the quote to continue."; render(); return; }
   state.paymentLoading = true;
+  state.paymentAttemptId ||= requestId("payment");
   state.paymentResult = null;
   state.paymentError = "";
   state.paymentIntent = null;
   render();
   try {
-    const result = await api("/api/payment-intent", { method: "POST", body: JSON.stringify({ quoteId: state.quote.quoteId, method: state.selectedMethod }) });
+    const result = await api("/api/payment-intent", { method: "POST", headers: { "Idempotency-Key": state.paymentAttemptId }, body: JSON.stringify({ quoteId: state.quote.quoteId, method: state.selectedMethod, idempotencyKey: state.paymentAttemptId }) });
     if (result.paymentIntent) state.paymentIntent = result.paymentIntent;
     else state.paymentResult = result;
   } catch (error) {
-    state.paymentError = error.message;
+    state.paymentError = friendlyError(error, "We couldn't prepare your checkout. Please try again.");
   } finally {
     state.paymentLoading = false;
     render();
@@ -695,7 +730,7 @@ async function pay() {
 }
 
 async function checkPayment() {
-  if (!state.paymentIntent) return;
+  if (!state.paymentIntent || state.paymentStatusLoading) return;
   state.paymentStatusLoading = true;
   state.paymentError = "";
   render();
@@ -704,7 +739,7 @@ async function checkPayment() {
     state.paymentIntent = result.paymentIntent;
     if (result.invoice) state.invoiceMeta = result.invoice;
   } catch (error) {
-    state.paymentError = error.message;
+    state.paymentError = friendlyError(error, "We couldn't check the payment yet. Please try again.");
   } finally {
     state.paymentStatusLoading = false;
     render();
@@ -712,7 +747,7 @@ async function checkPayment() {
 }
 
 async function verifySignature(form) {
-  if (!state.paymentIntent) return;
+  if (!state.paymentIntent || state.paymentStatusLoading) return;
   const signature = new FormData(form).get("signature");
   state.paymentStatusLoading = true;
   state.paymentError = "";
@@ -722,7 +757,7 @@ async function verifySignature(form) {
     state.paymentIntent = result.paymentIntent;
     if (result.invoice) state.invoiceMeta = result.invoice;
   } catch (error) {
-    state.paymentError = error.message;
+    state.paymentError = friendlyError(error, "We couldn't verify that transaction. Please try again.");
   } finally {
     state.paymentStatusLoading = false;
     render();
@@ -730,7 +765,7 @@ async function verifySignature(form) {
 }
 
 async function simulatePayment() {
-  if (!state.paymentIntent) return;
+  if (!state.paymentIntent || state.paymentStatusLoading) return;
   state.paymentStatusLoading = true;
   state.paymentError = "";
   render();
@@ -739,7 +774,7 @@ async function simulatePayment() {
     state.paymentIntent = result.paymentIntent;
     state.invoiceMeta = result.invoice || state.invoiceMeta;
   } catch (error) {
-    state.paymentError = error.message;
+    state.paymentError = friendlyError(error, "We couldn't complete the demo payment. Please try again.");
   } finally {
     state.paymentStatusLoading = false;
     render();
@@ -767,6 +802,9 @@ function goHome() {
   state.customerMode = false;
   state.shopMode = false;
   state.shopOrder = null;
+  state.shopCheckoutAttemptId = "";
+  state.invoiceAttemptId = "";
+  state.paymentAttemptId = "";
   state.shareToken = "";
   state.quoteExpired = false;
   render();
@@ -802,9 +840,9 @@ document.addEventListener("click", (event) => {
   if (action === "inbox" || action === "refresh-inbox") loadInbox();
   if (action === "open-email") { state.inboxOpenId = target.dataset.id; state.inboxRead.add(target.dataset.id); render(); }
   if (action === "shop") { state.view = "shop"; state.paymentError = ""; render(); }
-  if (action === "select-product") { state.shopSelection = target.dataset.product; render(); }
+  if (action === "select-product") { state.shopSelection = target.dataset.product; state.shopCheckoutAttemptId = ""; state.paymentError = ""; render(); }
   if (action === "shop-pay") startShopCheckout();
-  if (action === "shop-success") { state.view = "shop"; state.shopMode = false; state.paymentIntent = null; state.quote = null; render(); }
+  if (action === "shop-success") { state.view = "shop"; state.shopMode = false; state.paymentIntent = null; state.paymentAttemptId = ""; state.shopCheckoutAttemptId = ""; state.quote = null; state.paymentError = ""; render(); }
   if (action === "refresh-quote") refreshQuote();
   if (action === "logout") logout();
   if (action === "send-invoice") sendInvoice();
@@ -812,7 +850,7 @@ document.addEventListener("click", (event) => {
   if (action === "load-demo" || action === "retry-demo") loadDemo(state.demoScenario);
   if (action === "demo-tab") loadDemo(target.dataset.scenario);
   if (action === "sample-checkout") { state.view = "shop"; render(); }
-  if (action === "choose-method") { state.selectedMethod = target.dataset.method; state.paymentResult = null; state.paymentIntent = null; state.paymentError = ""; state.copyNotice = ""; state.quoteExpired = false; render(); }
+  if (action === "choose-method") { state.selectedMethod = target.dataset.method; state.paymentResult = null; state.paymentIntent = null; state.paymentAttemptId = ""; state.paymentError = ""; state.copyNotice = ""; state.quoteExpired = false; render(); }
   if (action === "pay") pay();
   if (action === "check-payment") checkPayment();
   if (action === "simulate-payment") simulatePayment();
