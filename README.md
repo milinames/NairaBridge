@@ -28,6 +28,7 @@ Open <http://localhost:4173>. For a safe judge walkthrough, use `PAYMENT_ENV=dem
 - Open **Demo inbox**, open the professional simulated email, and click **View & Pay Invoice**.
 - Or open **Shop demo** to browse a small Nigerian storefront, choose a naira-priced item, and complete the same simulated crypto checkout without leaving the app.
 - In the shared checkout, compare the live CoinGecko-derived crypto amounts and the AI-selected availability/quote windows. The demo badge and disclosure make the simulation explicit.
+- The customer checkout shows the exact quote used for settlement: naira order total, selected crypto amount, CoinGecko NGN rate, market timestamp, fee disclosure, and a `MM:SS` rate lock. Switching USDT, USDC, or SOL updates this panel from the same quote; sample fallback data is labelled and never presented as live.
 - Choose a crypto method to see the same payment details and verification path used by a live invoice, then choose **Simulate customer payment**. The public demo uses a non-actionable placeholder recipient; the receipt, paid invoice status, and persistent merchant record update without a blockchain transaction.
 - For a genuine environment, **Check for payment** performs read-only finalized RPC checks. It looks for the unique reference first, then safely evaluates ordinary transfers received by the merchant address. A signature alone is never treated as proof of ownership; recipient, mint, amount, finality, and invoice matching are checked.
 - No test step sends money. The demo checkout only marks a demo invoice paid through its explicitly labelled simulation endpoint.
@@ -117,6 +118,7 @@ The listing permits individual and team entries, but it does not explicitly say 
 - A temporary exclusive SQLite lock was released during a request and the bounded busy-timeout/retry path completed successfully without a lock error; validation and oversized-request failures returned redacted consumer-safe messages with no SQL, filesystem path, stack, or credential data.
 - Method expiry checks matched the displayed validity exactly (the demo methods returned 300 seconds and expired after the same interval); the quote assessment expiry remains separate.
 - A non-funded devnet check created a `cluster=devnet` request and read-only status returned `awaiting_payment`; no signer or test transfer was used.
+- Final checkout refinement verification confirmed the two-line shop CTA, deterministic CoinGecko rate arithmetic, live attribution/timestamp, method switching, countdown updates, invoice shared checkout, simulated receipt disclosure, and desktop/mobile layouts with no console errors or horizontal overflow.
 - Real-money settlement was not initiated. Successful devnet transfer verification, underpayment, late-payment, duplicate-signature, ordinary-transfer fallback, and ambiguous-transfer cases remain implementation-tested but not exercised against a funded on-chain transaction because no devnet signer/test assets were supplied.
 
 ## Environment

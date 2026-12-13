@@ -71,6 +71,25 @@ function formatNaira(value) {
   return `₦${Math.round(Number(value) || 0).toLocaleString("en-NG")}`;
 }
 
+function formatExchangeRate(value) {
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return "—";
+  return `₦${amount.toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
+}
+
+function formatMarketUpdated(timestamp, simulated = false) {
+  if (simulated) return "Sample scenario time";
+  const date = new Date(timestamp || "");
+  if (Number.isNaN(date.getTime())) return "Time unavailable";
+  return date.toLocaleString("en-NG", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+function formatRateLock(expiresAt) {
+  if (!expiresAt) return "—";
+  const seconds = remainingSeconds(expiresAt);
+  return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
 function formatCrypto(value, asset) {
   if (value === null || value === undefined || Number.isNaN(Number(value))) return "—";
   const digits = asset === "SOL" ? 4 : 2;
@@ -311,7 +330,20 @@ function selectedShopProduct() {
 
 function renderShop() {
   const selected = selectedShopProduct();
-  return shell(`<section class="tool-page page-width shop-page"><button class="back-link" data-action="home">${icon("back")} Back to NairaBridge</button><div class="shop-brand-line"><span class="shop-logo">KM</span><div><div class="eyebrow">Sample Nigerian storefront</div><h1>Kora Market</h1><p>Lagos-made essentials, priced in naira.</p></div><span class="shop-demo-tag">Demo shop</span></div><div class="shop-layout"><section class="shop-products"><div class="section-heading compact-heading"><div><span class="mini-label">Shop the collection</span><h2>Choose one item</h2></div><p>Bank transfer is shown as a simulated option. Crypto checkout uses the same NairaBridge quote and payment engine.</p></div>${shopProducts.map((product) => `<button class="shop-product ${product.id === selected.id ? "selected" : ""}" data-action="select-product" data-product="${product.id}"><span class="shop-product-image">${product.id === "woven-tote" ? "WT" : product.id === "ceramic-cup" ? "CC" : "LS"}</span><span><strong>${escapeHtml(product.name)}</strong><small>${escapeHtml(product.detail)}</small></span><b>${formatNaira(product.price)}</b></button>`).join("")}</section><aside class="shop-cart"><div class="shop-cart-head"><span class="shop-cart-icon">${icon("inbox")}</span><span><strong>Your order</strong><small>Demo cart · 1 item</small></span></div><div class="cart-line"><span>${escapeHtml(selected.name)}</span><strong>${formatNaira(selected.price)}</strong></div><div class="cart-line muted"><span>Delivery</span><span>Included</span></div><div class="shop-total"><span>Order total</span><strong>${formatNaira(selected.price)}</strong></div><div class="shop-pay-choice"><span class="choice-icon">₦</span><span><strong>Bank transfer</strong><small>Simulated option</small></span></div><div class="shop-pay-choice chosen"><span class="choice-icon">S</span><span><strong>Pay with crypto</strong><small>Powered by NairaBridge</small></span></div><button class="primary-button full-width" data-action="shop-pay" ${state.paymentLoading ? "disabled" : ""}>${state.paymentLoading ? '<span class="spinner"></span> Preparing your checkout…' : state.paymentError ? "Try checkout again" : `Pay with crypto — Powered by NairaBridge ${icon("arrow")}`}</button>${state.paymentError ? `<div class="form-error" role="alert">${escapeHtml(state.paymentError)}</div>` : ""}<div class="demo-disclosure">${icon("pulse")} Demo order only. No funds move.</div></aside></div></section>`, { compact: true });
+  const buttonLabel = state.paymentLoading
+    ? '<span class="spinner"></span> Preparing your checkout…'
+    : `<span class="shop-pay-label">Pay with crypto ${icon("arrow")}</span><span class="shop-pay-brand"><span class="brand-mark brand-mark-small">N</span>Powered by NairaBridge</span>`;
+  return shell(`<section class="tool-page page-width shop-page"><button class="back-link" data-action="home">${icon("back")} Back to NairaBridge</button><div class="shop-brand-line"><span class="shop-logo">KM</span><div><div class="eyebrow">Sample Nigerian storefront</div><h1>Kora Market</h1><p>Lagos-made essentials, priced in naira.</p></div><span class="shop-demo-tag">Demo shop</span></div><div class="shop-layout"><section class="shop-products"><div class="section-heading compact-heading"><div><span class="mini-label">Shop the collection</span><h2>Choose one item</h2></div><p>Bank transfer is shown as a simulated option. Crypto checkout uses the same NairaBridge quote and payment engine.</p></div>${shopProducts.map((product) => `<button class="shop-product ${product.id === selected.id ? "selected" : ""}" data-action="select-product" data-product="${product.id}"><span class="shop-product-image">${product.id === "woven-tote" ? "WT" : product.id === "ceramic-cup" ? "CC" : "LS"}</span><span><strong>${escapeHtml(product.name)}</strong><small>${escapeHtml(product.detail)}</small></span><b>${formatNaira(product.price)}</b></button>`).join("")}</section><aside class="shop-cart"><div class="shop-cart-head"><span class="shop-cart-icon">${icon("inbox")}</span><span><strong>Your order</strong><small>Demo cart · 1 item</small></span></div><div class="cart-line"><span>${escapeHtml(selected.name)}</span><strong>${formatNaira(selected.price)}</strong></div><div class="cart-line muted"><span>Delivery</span><span>Included</span></div><div class="shop-total"><span>Order total</span><strong>${formatNaira(selected.price)}</strong></div><div class="shop-pay-choice"><span class="choice-icon">₦</span><span><strong>Bank transfer</strong><small>Simulated option</small></span></div><div class="shop-pay-choice chosen"><span class="choice-icon">S</span><span><strong>Pay with crypto</strong><small>Powered by NairaBridge</small></span></div><button class="primary-button shop-pay-button full-width" data-action="shop-pay" ${state.paymentLoading ? "disabled" : ""}>${buttonLabel}</button>${state.paymentError ? `<div class="form-error" role="alert">${escapeHtml(state.paymentError)}</div>` : ""}<div class="demo-disclosure">${icon("pulse")} Demo order only. No funds move.</div></aside></div></section>`, { compact: true });
+}
+
+function renderRateBreakdown(quote, method, expiresAt) {
+  if (!method || method.type !== "crypto" || !Number.isFinite(Number(method.exchangeRateNgn))) return "";
+  const simulated = Boolean(method.rateIsSimulated || quote.snapshot?.simulated);
+  const sourceLabel = simulated ? "Sample market data" : "CoinGecko market data";
+  const sourceDetail = simulated ? "Not a live CoinGecko rate" : "Market reference rate";
+  const updatedAt = method.marketUpdatedAt || quote.snapshot?.marketUpdatedAt || quote.snapshot?.fetchedAt;
+  const fee = Number(method.feeNgn) || 0;
+  return `<section class="rate-breakdown" aria-label="Crypto exchange rate breakdown"><div class="rate-breakdown-head"><div><span class="mini-label">Transparent crypto price</span><strong>${escapeHtml(method.asset)} rate for this quote</strong></div><span class="rate-attribution"><span class="coingecko-mark">CG</span>${sourceLabel}</span></div><div class="rate-breakdown-grid"><div><span>Order total</span><strong>${formatNaira(quote.amountNgn)}</strong></div><div><span>Exchange rate</span><strong>1 ${escapeHtml(method.asset)} = ${formatExchangeRate(method.exchangeRateNgn)}</strong></div><div><span>You pay</span><strong>${escapeHtml(method.displayAmount || formatCrypto(method.amount, method.asset))}</strong></div></div><div class="rate-breakdown-meta"><span>Last updated ${escapeHtml(formatMarketUpdated(updatedAt, simulated))}</span><span>Rate locked for <strong id="rate-lock-clock">${formatRateLock(expiresAt)}</strong></span></div><p class="rate-breakdown-note">${escapeHtml(method.feeDisclosure || (fee ? `NairaBridge fee: ${formatNaira(fee)}` : "No additional NairaBridge fee."))} ${sourceDetail}. Wallet or network fees, if any, are shown by your wallet.</p></section>`;
 }
 
 function renderCheckout() {
@@ -327,6 +359,7 @@ function renderCheckout() {
     <div class="checkout-grid">
       <section class="payment-card"><div class="payment-card-head"><div><span class="mini-label">Choose how to pay</span><h2>Complete your payment</h2></div><span class="quote-clock" id="quote-clock">${expired ? "Quote expired" : activeExpiresAt ? `Valid for ${remainingSeconds(activeExpiresAt)}s` : "Payment safety checking"}</span></div>
         <div class="payment-options" role="radiogroup" aria-label="Payment methods">${quote.methods.map((method) => renderPaymentMethod(method, selected?.id)).join("")}</div>
+        ${renderRateBreakdown(quote, selected, activeExpiresAt)}
         ${expired ? `<div class="form-error" role="alert">This payment quote has expired. ${state.shareToken || state.shopMode ? '<button class="text-button" data-action="refresh-quote">Refresh the quote</button>' : "Return to the invoice to create a fresh quote."}</div>` : selected && !selected.available ? '<div class="inline-note warning">This option is paused for this quote.</div>' : ""}
         ${intentActive ? renderPaymentRequest(state.paymentIntent) : `<button class="primary-button full-width" data-action="pay" ${!selected || !selected.available || expired || state.paymentLoading ? "disabled" : ""}>${state.paymentLoading ? '<span class="spinner"></span> Preparing…' : `Continue with ${selected ? escapeHtml(selected.label) : "payment"} ${icon("arrow")}`}</button>`}
         ${state.paymentError ? `<div class="form-error" role="alert">${escapeHtml(state.paymentError)}</div>` : ""}
@@ -507,7 +540,7 @@ async function refreshQuote() {
     state.paymentIntent = null;
     state.paymentAttemptId = "";
     state.quoteExpired = false;
-    state.selectedMethod = result.quote.methods.find((method) => method.available)?.id || "bank";
+    state.selectedMethod = result.quote.methods.find((method) => method.available && method.type === "crypto")?.id || result.quote.methods.find((method) => method.available)?.id || "bank";
   } catch (error) {
     state.paymentError = friendlyError(error, "We couldn't refresh this quote. Please try again.");
   } finally {
@@ -531,10 +564,14 @@ function activeExpiration() {
 function updateQuoteClock() {
   const expiration = activeExpiration();
   const clock = $("#quote-clock");
-  if (!expiration || !clock) return;
+  const rateClock = $("#rate-lock-clock");
+  if (!expiration || (!clock && !rateClock)) return;
   const expired = Date.parse(expiration) <= Date.now();
-  clock.textContent = expired ? "Quote expired" : `Valid for ${remainingSeconds(expiration)}s`;
-  clock.classList.toggle("expired", expired);
+  if (clock) {
+    clock.textContent = expired ? "Quote expired" : `Valid for ${remainingSeconds(expiration)}s`;
+    clock.classList.toggle("expired", expired);
+  }
+  if (rateClock) rateClock.textContent = formatRateLock(expiration);
   if (expired && !state.quoteExpired && !state.paymentIntent) {
     state.quoteExpired = true;
     render();
@@ -621,7 +658,7 @@ async function createQuote(form) {
   render();
   try {
     state.quote = await api("/api/quote", { method: "POST", headers: { "Idempotency-Key": state.invoiceAttemptId }, body: JSON.stringify({ ...state.invoice, checkoutAttemptId: state.invoiceAttemptId }) });
-    const firstAvailable = state.quote.methods.find((method) => method.available);
+    const firstAvailable = state.quote.methods.find((method) => method.available && method.type === "crypto") || state.quote.methods.find((method) => method.available);
     state.selectedMethod = firstAvailable?.id || "bank";
     state.invoiceMeta = state.quote.invoice;
     state.sendNotice = "";
@@ -680,7 +717,7 @@ async function openSharedInvoice(token) {
     const result = await api(`/api/invoices/share/${encodeURIComponent(token)}`);
     state.invoiceMeta = result.invoice;
     state.quote = result.quote;
-    const firstAvailable = state.quote.methods.find((method) => method.available);
+    const firstAvailable = state.quote.methods.find((method) => method.available && method.type === "crypto") || state.quote.methods.find((method) => method.available);
     state.selectedMethod = firstAvailable?.id || "bank";
     state.view = "checkout";
   } catch (error) {
