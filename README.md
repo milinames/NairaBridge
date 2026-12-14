@@ -66,7 +66,7 @@ If every configured model fails, the app returns an explicit unavailable assessm
 
 ## Invoice lifecycle and storage
 
-Creating an invoice stores the merchant, customer, description, NGN amount, unique invoice number, share token, quote snapshot, AI decision, per-payment-method expiry, and timestamped history in SQLite. **Send invoice** marks it sent and attempts Resend only when `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, and `EMAIL_FROM` are configured. A successful Resend response must include a provider message ID; failures leave the shareable link available and are reported as link-only delivery. The customer can refresh an expired shared quote; the selected payment method's expiry is enforced again on the server.
+Creating an invoice stores the merchant, customer, description, NGN amount, unique invoice number, share token, quote snapshot, AI decision, per-payment-method expiry, email acceptance state, and timestamped history in SQLite. **Send invoice** is guarded against duplicate and concurrent requests. Resend is called only when `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, and `EMAIL_FROM` are configured, and a successful response must include a provider message ID. The UI reports provider acceptance separately from confirmed inbox delivery, records the acceptance timestamp, and offers a deliberate **Resend invoice** action with confirmation. Failed attempts leave the shareable link available and can be retried safely. The customer can refresh an expired shared quote; the selected payment method's expiry is enforced again on the server.
 
 The customer opens the same shared checkout, creates a persisted payment intent, and receives a receipt only after the appropriate verification path. Demo payment can update only demo invoices. Devnet/mainnet invoices cannot be marked paid by the simulation endpoint. The merchant **Invoices** view reads from SQLite, so status survives application restarts. Checkout and payment-intent requests carry durable idempotency keys, so rapid clicks and retried network requests reuse the same invoice or intent.
 
@@ -76,7 +76,7 @@ For demo quotes, the displayed method validity and enforced expiry are both at l
 
 ### Merchant access and demo boundaries
 
-`NAIRABRIDGE_ADMIN_PASSWORD` enables the lightweight HttpOnly merchant session used for invoice creation, sending, and the private invoice list. It is required in deployment and must never be committed. Homepage content, the simulated inbox, the sample shop, shared invoice links, payment intent creation, and demo simulation remain public for judge access. Public demo endpoints only create clearly marked demo records; they do not expose the private merchant list.
+`NAIRABRIDGE_ADMIN_PASSWORD` enables the lightweight HttpOnly merchant session used for invoice creation, sending, and the private invoice list. It is required in deployment and must never be committed. Homepage content, the simulated inbox, the sample shop, shared invoice links, payment intent creation, and demo simulation remain public. Public demo endpoints only create clearly marked demo records; they do not expose the private merchant list or genuine customer records. Authenticated merchant invoice APIs exclude demo rows, and the simulation endpoint rejects genuine intents on the server.
 
 The demo shop is always demo-only, even when the server is configured for devnet or mainnet. Demo payment intents use a non-actionable placeholder recipient and do not generate a mainnet Solana Pay request or QR code. Devnet and mainnet intents use the configured receiving address, unique references, and the existing deterministic verification engine.
 
@@ -105,6 +105,9 @@ The listing permits individual and team entries, but it does not explicitly say 
 ## Verification completed
 
 - `npm run check` passes for the server, SQLite store, and browser module.
+- Self-hosted Geist Sans and Geist Mono assets load from `/public/fonts`; the browser no longer depends on Google Fonts.
+- Mocked Resend requests verified that concurrent sends produce one provider request, repeat sends require the explicit resend path, successful acceptance persists the invoice `Sent` state and timestamp, and provider failures remain retryable without marking a draft sent.
+- Authenticated invoice responses exclude demo rows; demo inbox responses contain only demo rows; genuine shared checkout responses derive simulation controls from the persisted invoice quote environment.
 - Authenticated CoinGecko live quote flow returned USD/NGN prices and market history.
 - Preferred Gemini Flash-Lite returned a valid structured assessment; fallback configuration remains available for rate limits, timeouts, temporary errors, and invalid JSON.
 - Solana mainnet-beta `getEpochInfo` connectivity returned successfully.
@@ -126,7 +129,7 @@ The listing permits individual and team entries, but it does not explicitly say 
 
 ## Environment
 
-See [.env.example](.env.example) for `PAYMENT_ENV`, `PUBLIC_BASE_URL`, SQLite path, `NAIRABRIDGE_ADMIN_PASSWORD`, CoinGecko, Gemini, Solana, optional Resend, and devnet mint settings. The real `.env` and `ai-models.local.yaml` stay local and ignored by Git. The current local setup has CoinGecko, a Solana receiving address, Gemini model configuration, and Resend sender settings available; a genuine email send acceptance test remains pending a recipient address.
+See [.env.example](.env.example) for `PAYMENT_ENV`, `PUBLIC_BASE_URL`, SQLite path, `NAIRABRIDGE_ADMIN_PASSWORD`, CoinGecko, Gemini, Solana, optional Resend, and devnet mint settings. The real `.env` and `ai-models.local.yaml` stay local and ignored by Git. The current local setup has CoinGecko, a Solana receiving address, Gemini model configuration, and Resend sender settings available. Resend acceptance is not the same as confirmed inbox delivery; the production sender test was previously accepted by Resend and manually observed in Gmail.
 
 For deployment, set `PAYMENT_ENV=mainnet`, a persistent `NAIRABRIDGE_DB_PATH`, a public `PUBLIC_BASE_URL`, a strong `NAIRABRIDGE_ADMIN_PASSWORD`, a production Solana RPC endpoint, the merchant receiving address, the CoinGecko credential, and an independently authorized Gemini credential. For genuine email delivery, set `EMAIL_PROVIDER=resend`, preserve the Resend API key, and set `EMAIL_FROM` to the verified sender address. No billing or paid service is enabled by the application.
 

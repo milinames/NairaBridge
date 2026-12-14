@@ -72,6 +72,11 @@ export class SQLiteStore {
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         sent_at TEXT,
+        email_status TEXT NOT NULL DEFAULT 'not_sent',
+        email_provider TEXT,
+        email_message_id TEXT,
+        email_accepted_at TEXT,
+        email_last_error TEXT,
         paid_at TEXT,
         paid_intent_id TEXT,
         checkout_attempt_id TEXT
@@ -118,9 +123,19 @@ export class SQLiteStore {
       );
     `);
     const invoiceColumns = await this.command("PRAGMA table_info(invoices);", true);
-    if (!JSON.parse(invoiceColumns || "[]").some((column) => column.name === "checkout_attempt_id")) {
+    const invoiceColumnNames = new Set(JSON.parse(invoiceColumns || "[]").map((column) => column.name));
+    const invoiceMigrations = [
+      ["checkout_attempt_id", "TEXT"],
+      ["email_status", "TEXT NOT NULL DEFAULT 'not_sent'"],
+      ["email_provider", "TEXT"],
+      ["email_message_id", "TEXT"],
+      ["email_accepted_at", "TEXT"],
+      ["email_last_error", "TEXT"],
+    ];
+    for (const [column, definition] of invoiceMigrations) {
+      if (invoiceColumnNames.has(column)) continue;
       try {
-        await this.write("ALTER TABLE invoices ADD COLUMN checkout_attempt_id TEXT;");
+        await this.write(`ALTER TABLE invoices ADD COLUMN ${column} ${definition};`);
       } catch (error) {
         if (!String(error?.stderr || error?.message || "").toLowerCase().includes("duplicate column")) throw error;
       }
@@ -172,13 +187,17 @@ export class SQLiteStore {
     const sql = `INSERT INTO invoices (
       id, invoice_number, share_token, merchant_name, customer_name, customer_email,
       description, amount_ngn, status, quote_id, quote_json, demo, created_at,
-      updated_at, sent_at, paid_at, paid_intent_id, checkout_attempt_id
+      updated_at, sent_at, email_status, email_provider, email_message_id,
+      email_accepted_at, email_last_error, paid_at, paid_intent_id, checkout_attempt_id
     ) VALUES (
       ${sqlValue(invoice.id)}, ${sqlValue(invoice.invoiceNumber)}, ${sqlValue(invoice.shareToken)},
       ${sqlValue(invoice.merchantName)}, ${sqlValue(invoice.customerName)}, ${sqlValue(invoice.customerEmail)},
       ${sqlValue(invoice.description)}, ${Number(invoice.amountNgn)}, ${sqlValue(invoice.status)},
       ${sqlValue(invoice.quoteId)}, ${sqlValue(jsonValue(invoice.quote))}, ${invoice.demo ? 1 : 0},
       ${sqlValue(invoice.createdAt)}, ${sqlValue(invoice.updatedAt)}, ${sqlValue(invoice.sentAt)},
+      ${sqlValue(invoice.emailStatus || "not_sent")}, ${sqlValue(invoice.emailProvider)},
+      ${sqlValue(invoice.emailMessageId)}, ${sqlValue(invoice.emailAcceptedAt)},
+      ${sqlValue(invoice.emailLastError)},
       ${sqlValue(invoice.paidAt)}, ${sqlValue(invoice.paidIntentId)}, ${sqlValue(invoice.checkoutAttemptId)}
     ) ON CONFLICT(id) DO UPDATE SET
       invoice_number=excluded.invoice_number, share_token=excluded.share_token,
@@ -186,7 +205,10 @@ export class SQLiteStore {
       customer_email=excluded.customer_email, description=excluded.description,
       amount_ngn=excluded.amount_ngn, status=excluded.status, quote_id=excluded.quote_id,
       quote_json=excluded.quote_json, demo=excluded.demo, updated_at=excluded.updated_at,
-      sent_at=excluded.sent_at, paid_at=excluded.paid_at, paid_intent_id=excluded.paid_intent_id,
+      sent_at=excluded.sent_at, email_status=excluded.email_status,
+      email_provider=excluded.email_provider, email_message_id=excluded.email_message_id,
+      email_accepted_at=excluded.email_accepted_at, email_last_error=excluded.email_last_error,
+      paid_at=excluded.paid_at, paid_intent_id=excluded.paid_intent_id,
       checkout_attempt_id=excluded.checkout_attempt_id;`;
     await this.write(sql);
   }

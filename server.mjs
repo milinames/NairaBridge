@@ -125,6 +125,7 @@ const consumedSignatures = new Map();
 const invoices = new Map();
 const invoiceTokens = new Map();
 const inFlightCheckoutAttempts = new Map();
+const inFlightInvoiceEmails = new Map();
 const store = new SQLiteStore(storagePath);
 const PAYMENT_MONITOR_INTERVAL_MS = 15_000;
 const PAYMENT_MONITOR_BATCH_SIZE = 1;
@@ -245,7 +246,7 @@ function displayAtomic(value, decimals, asset) {
 }
 
 function invoicePublic(invoice, { customer = false } = {}) {
-  return {
+  const result = {
     id: invoice.id,
     invoiceNumber: invoice.invoiceNumber,
     shareToken: customer ? undefined : invoice.shareToken,
@@ -264,10 +265,20 @@ function invoicePublic(invoice, { customer = false } = {}) {
     paidAt: invoice.paidAt,
     paidIntentId: invoice.paidIntentId,
   };
+  if (!customer) {
+    result.emailConfigured = emailProvider === "resend" && Boolean(emailApiKey) && Boolean(emailFrom);
+    result.emailStatus = invoice.emailStatus || "not_sent";
+    result.emailProvider = invoice.emailProvider || null;
+    result.emailMessageId = invoice.emailMessageId || null;
+    result.emailAcceptedAt = invoice.emailAcceptedAt || null;
+    result.emailLastError = invoice.emailLastError || null;
+  }
+  return result;
 }
 
 function invoiceFromRow(row) {
   const storedQuote = row.quote_json ? JSON.parse(row.quote_json) : null;
+  const storedEmailStatus = row.email_status || (row.sent_at ? "accepted" : "not_sent");
   if (storedQuote?.createdAt) {
     for (const method of storedQuote.methods || []) {
       if (!method?.expiresAt || !method.quoteValiditySeconds) continue;
@@ -292,6 +303,11 @@ function invoiceFromRow(row) {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     sentAt: row.sent_at,
+    emailStatus: storedEmailStatus === "not_sent" && row.sent_at ? "accepted" : storedEmailStatus,
+    emailProvider: row.email_provider || null,
+    emailMessageId: row.email_message_id || null,
+    emailAcceptedAt: row.email_accepted_at || null,
+    emailLastError: row.email_last_error || null,
     paidAt: row.paid_at,
     paidIntentId: row.paid_intent_id,
     checkoutAttemptId: row.checkout_attempt_id || null,
@@ -1057,7 +1073,7 @@ async function createInvoiceQuote(body, options = {}) {
 }
 
 async function createInvoiceQuoteCore(body, { demo = false, origin = publicBaseUrl, existingInvoice = null, checkoutAttemptId = "", scenario = "", snapshotOverride = null } = {}) {
-  const simulated = demo || paymentEnvironment === "demo";
+  const simulated = Boolean(demo);
   const normalizedAttemptId = normalizeRequestKey(checkoutAttemptId);
   if (normalizedAttemptId && !existingInvoice) {
     const inMemory = [...invoices.values()].find((invoice) => invoice.checkoutAttemptId === normalizedAttemptId);
@@ -1125,6 +1141,11 @@ async function createInvoiceQuoteCore(body, { demo = false, origin = publicBaseU
     createdAt,
     updatedAt: createdAt,
     sentAt: null,
+    emailStatus: "not_sent",
+    emailProvider: null,
+    emailMessageId: null,
+    emailAcceptedAt: null,
+    emailLastError: null,
     paidAt: null,
     paidIntentId: null,
     checkoutAttemptId: normalizedAttemptId || null,
@@ -1178,6 +1199,7 @@ async function createInvoiceQuoteCore(body, { demo = false, origin = publicBaseU
 
 async function handleQuote(req, res) {
   if (!requireMerchant(req, res)) return;
+  if (paymentEnvironment === "demo") return json(res, 409, { code: "MERCHANT_ENVIRONMENT_NOT_LIVE", error: "Merchant invoices require a devnet or mainnet payment environment." });
   const body = await readBody(req);
   try {
     const { quote } = await createInvoiceQuote(body, { origin: requestOrigin(req), checkoutAttemptId: body.checkoutAttemptId || req.headers["idempotency-key"] });
@@ -1197,10 +1219,12 @@ function customerQuote(quote, invoice) {
   return {
     ...quote,
     assessment: safeAssessment,
-    methods: (quote.methods || []).map((method) => ({
+    methods: (quote.methods || [])
+      .filter((method) => quote.environment === "demo" || method.type !== "bank")
+      .map((method) => ({
       ...method,
       note: method.available ? "Quote protected for this payment." : "Not available for this quote.",
-    })),
+      })),
     invoice: invoicePublic(invoice, { customer: true }),
   };
 }
@@ -1211,7 +1235,14 @@ function htmlEscape(value) {
 
 async function sendInvoiceEmail(invoice) {
   const configured = emailProvider === "resend" && Boolean(emailApiKey) && Boolean(emailFrom);
-  if (!configured) return { configured: false, delivered: false, provider: null, reason: "Live email delivery is not configured; the shareable link and simulated inbox are available." };
+  if (!configured) return {
+    configured: false,
+    accepted: false,
+    delivered: false,
+    deliveryConfirmed: false,
+    provider: null,
+    reason: "Live email delivery is not configured. Share the payment link instead.",
+  };
   const html = `<div style="font-family:Arial,sans-serif;color:#17231d;max-width:560px;margin:auto"><p style="letter-spacing:.12em;text-transform:uppercase;color:#5d7566;font-size:12px">NairaBridge invoice</p><h1 style="font-size:28px;margin:0 0 16px">${htmlEscape(invoice.merchantName)} sent you an invoice</h1><p style="font-size:16px;line-height:1.6">Hi ${htmlEscape(invoice.customerName)}, please review your invoice for <strong>${htmlEscape(invoice.description)}</strong>.</p><div style="background:#f0f5ef;border-radius:12px;padding:20px;margin:24px 0"><p style="margin:0 0 8px;color:#5d7566;font-size:12px;text-transform:uppercase;letter-spacing:.1em">Amount due</p><strong style="font-size:26px">₦${Math.round(invoice.amountNgn).toLocaleString("en-NG")}</strong><p style="margin:12px 0 0;color:#5d7566">Invoice ${htmlEscape(invoice.invoiceNumber)}</p></div><a href="${htmlEscape(invoice.shareLink)}" style="display:inline-block;background:#173d2a;color:white;text-decoration:none;padding:14px 20px;border-radius:8px;font-weight:bold">View &amp; Pay Invoice</a><p style="font-size:13px;color:#6b7b70;line-height:1.5;margin-top:28px">NairaBridge keeps the price in naira and verifies crypto payment on Solana. Never share your wallet keys.</p></div>`;
   try {
     const response = await fetchJson("https://api.resend.com/emails", {
@@ -1222,16 +1253,33 @@ async function sendInvoiceEmail(invoice) {
     const messageId = typeof response?.id === "string" ? response.id : "";
     if (!messageId) throw new Error("Resend response did not include a message ID");
     console.log(`[email] invoice=${invoice.invoiceNumber} provider=resend status=accepted message_id=${messageId}`);
-    return { configured: true, delivered: true, provider: "resend", messageId, reason: "Resend accepted the invoice email." };
+    return {
+      configured: true,
+      accepted: true,
+      delivered: false,
+      deliveryConfirmed: false,
+      provider: "resend",
+      messageId,
+      reason: "Resend accepted the invoice email. Inbox delivery is not confirmed.",
+    };
   } catch (error) {
     logFailure("email", error, `invoice=${invoice.invoiceNumber} provider=resend`);
-    return { configured: true, delivered: false, provider: "resend", reason: "The email provider did not accept the message. The shareable link remains available." };
+    return {
+      configured: true,
+      accepted: false,
+      delivered: false,
+      deliveryConfirmed: false,
+      provider: "resend",
+      reason: "Resend did not accept the email. The payment link remains available; try again when ready.",
+    };
   }
 }
 
 async function handleInvoices(req, res) {
   if (!requireMerchant(req, res)) return;
-  const rows = [...invoices.values()].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  const rows = [...invoices.values()]
+    .filter((invoice) => !invoice.demo)
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   return json(res, 200, { invoices: rows.map((invoice) => invoicePublic(invoice)) });
 }
 
@@ -1249,12 +1297,65 @@ async function handleSendInvoice(req, res, invoiceId) {
   if (!requireMerchant(req, res)) return;
   const invoice = invoices.get(invoiceId);
   if (!invoice) return json(res, 404, { error: "Invoice not found." });
-  const email = await sendInvoiceEmail(invoice);
-  invoice.sentAt = invoice.sentAt || new Date().toISOString();
-  if (invoice.status === "pending") invoice.status = "sent";
-  await persistInvoice(invoice);
-  await store.event(invoice.id, email.delivered ? "invoice_email_sent" : "invoice_link_shared", invoice.status, { provider: email.provider, delivered: email.delivered, messageId: email.messageId || null });
-  return json(res, 200, { invoice: invoicePublic(invoice), shareLink: invoice.shareLink, email });
+  if (invoice.demo) return json(res, 409, { code: "DEMO_EMAIL_NOT_SENT", error: "Demo invoices are completed inside Try the Demo and never send live email." });
+  const body = await readBody(req);
+  const resend = body.resend === true;
+  if (invoice.emailStatus === "accepted" && !resend) {
+    return json(res, 409, {
+      code: "INVOICE_ALREADY_SENT",
+      error: "This invoice email was already accepted. Use Resend invoice to send it again intentionally.",
+      invoice: invoicePublic(invoice),
+      shareLink: invoice.shareLink,
+      email: {
+        configured: true,
+        accepted: true,
+        delivered: false,
+        deliveryConfirmed: false,
+        provider: invoice.emailProvider,
+        messageId: invoice.emailMessageId,
+        reason: "The invoice email was already accepted.",
+      },
+    });
+  }
+
+  let operation = inFlightInvoiceEmails.get(invoice.id);
+  if (!operation) {
+    operation = (async () => {
+      const email = await sendInvoiceEmail(invoice);
+      const acceptedAt = email.accepted ? new Date().toISOString() : invoice.emailAcceptedAt;
+      invoice.emailProvider = email.provider || invoice.emailProvider || null;
+      invoice.emailMessageId = email.messageId || invoice.emailMessageId || null;
+      invoice.emailAcceptedAt = acceptedAt || null;
+      invoice.emailLastError = email.accepted ? null : email.reason;
+      if (email.accepted) {
+        invoice.emailStatus = "accepted";
+        invoice.sentAt = invoice.sentAt || acceptedAt;
+        if (invoice.status === "pending") invoice.status = "sent";
+      } else if (invoice.emailStatus !== "accepted") {
+        invoice.emailStatus = email.configured ? "failed" : "not_configured";
+      }
+      await persistInvoice(invoice);
+      await store.event(invoice.id, email.accepted ? "invoice_email_accepted" : "invoice_email_failed", invoice.status, {
+        provider: email.provider,
+        accepted: Boolean(email.accepted),
+        delivered: false,
+        deliveryConfirmed: false,
+        messageId: email.messageId || null,
+        resend,
+      });
+      return { invoice, shareLink: invoice.shareLink, email };
+    })();
+    inFlightInvoiceEmails.set(invoice.id, operation);
+  }
+  try {
+    const result = await operation;
+    return json(res, 200, { invoice: invoicePublic(result.invoice), shareLink: result.shareLink, email: result.email });
+  } catch (error) {
+    logFailure("invoice_email", error, `invoice=${invoice.invoiceNumber}`);
+    return respondError(res, error, "The invoice email could not be processed. The payment link remains available.", 503, "EMAIL_SEND_FAILED");
+  } finally {
+    if (inFlightInvoiceEmails.get(invoice.id) === operation) inFlightInvoiceEmails.delete(invoice.id);
+  }
 }
 
 async function handleRefreshSharedInvoice(req, res, token) {
@@ -1523,7 +1624,7 @@ async function readBody(req) {
   }
 }
 
-const mimeTypes = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json" };
+const mimeTypes = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json", ".woff2": "font/woff2" };
 
 async function serveStatic(req, res, url) {
   const requested = url.pathname === "/" ? "/index.html" : url.pathname;

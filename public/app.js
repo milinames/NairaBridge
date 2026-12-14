@@ -23,6 +23,8 @@ const state = {
   listLoading: false,
   sendLoading: false,
   sendNotice: "",
+  sendNoticeTone: "",
+  sendResendConfirm: false,
   customerMode: false,
   authConfigured: false,
   authenticated: false,
@@ -84,6 +86,13 @@ function formatMarketUpdated(timestamp, simulated = false) {
   const date = new Date(timestamp || "");
   if (Number.isNaN(date.getTime())) return "Time unavailable";
   return date.toLocaleString("en-NG", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+function formatDateTime(timestamp) {
+  if (!timestamp) return "—";
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" });
 }
 
 function formatRateLock(expiresAt) {
@@ -153,7 +162,9 @@ function badge(text, tone = "neutral") {
 
 function shell(content, { compact = false } = {}) {
   const isTool = state.view !== "home";
+  const privateExperience = state.authenticated && (state.customerMode || ["invoice", "invoice-created", "invoices"].includes(state.view));
   return `<div class="site-shell ${compact ? "compact-shell" : ""}">
+    <a class="skip-link" href="#main-content">Skip to content</a>
     <header class="topbar">
       <a class="brand" href="#top" data-action="home" aria-label="NairaBridge home">
         <span class="brand-mark">N</span>
@@ -161,15 +172,15 @@ function shell(content, { compact = false } = {}) {
       </a>
       <nav class="nav-links" aria-label="Primary navigation">
         ${isTool ? '<button class="nav-link" data-action="home">Home</button>' : '<button class="nav-link" data-action="how">How it works</button>'}
-        <button class="nav-link" data-action="demo-hub">Try the Demo</button>
+        ${privateExperience ? "" : '<button class="nav-link" data-action="demo-hub">Try the Demo</button>'}
         <button class="nav-link" data-action="invoices">Invoices</button>
         ${state.authenticated ? '<button class="nav-link" data-action="logout">Sign out</button>' : '<button class="nav-link" data-action="merchant-login">Merchant sign in</button>'}
         <button class="nav-cta" data-action="create-invoice">Create an Invoice ${icon("arrow")}</button>
       </nav>
       <button class="mobile-create" data-action="create-invoice" aria-label="Create an invoice">${icon("arrow")}</button>
-      <div class="mobile-quick-actions" aria-label="Workspace navigation"><button data-action="demo-hub">Demo</button><button data-action="invoices">Invoices</button></div>
+      <div class="mobile-quick-actions" aria-label="Workspace navigation">${privateExperience ? "" : '<button data-action="demo-hub">Demo</button>'}<button data-action="invoices">Invoices</button></div>
     </header>
-    <main>${content}</main>
+    <main id="main-content">${content}</main>
     <footer class="footer"><span>NairaBridge</span><span>Pricing in naira · settlement on Solana · quotes protected by market data</span></footer>
   </div>`;
 }
@@ -338,7 +349,7 @@ function timeAgo(date) {
 }
 
 function renderInvoice() {
-  const values = state.invoice || { businessName: "Ayo Studio", customerName: "Demo Customer", customerEmail: "demo.customer@example.test", description: "Brand identity sprint", amountNgn: "185000" };
+  const values = state.invoice || { businessName: "Your business", customerName: "Customer name", customerEmail: "customer@example.com", description: "Product or service", amountNgn: "185000" };
   return shell(`<section class="tool-page page-width">
     <button class="back-link" data-action="home">${icon("back")} Back to NairaBridge</button>
     <div class="tool-intro"><div><div class="eyebrow">Create an invoice</div><h1>Start with the price<br />you want to keep.</h1></div><p>Create the invoice, send it, then hand the customer a familiar shared checkout. Email delivery is optional; the link always works.</p></div>
@@ -356,7 +367,7 @@ function renderInvoice() {
         <button class="primary-button full-width" type="submit" ${state.invoiceLoading ? "disabled" : ""}>${state.invoiceLoading ? '<span class="spinner"></span> Checking the market…' : `Create invoice & quote ${icon("arrow")}`}</button>
         <p class="form-help">Your customer receives a unique invoice number and a shareable checkout link. Names and emails stay out of the market assessment.</p>
       </form>
-      <aside class="side-card"><div class="side-card-top"><span class="mini-label">The same payment engine</span>${badge("Server-side", "neutral")}</div><h3>One link, one clear payment journey.</h3><div class="side-method"><span class="token-icon token-bank">₦</span><span><strong>Invoice email</strong><small>Optional live delivery</small></span></div><div class="side-method"><span class="token-icon token-usdt">₮</span><span><strong>USDT on Solana</strong><small>Reference-matched verification</small></span></div><div class="side-method"><span class="token-icon token-usdc">$</span><span><strong>USDC on Solana</strong><small>Recipient and mint checked</small></span></div><div class="side-method"><span class="token-icon token-sol">S</span><span><strong>SOL</strong><small>Finalized RPC verification</small></span></div><div class="side-note">${icon("lock")} The simulated inbox is clearly labelled and never sends a real email.</div></aside>
+      <aside class="side-card"><div class="side-card-top"><span class="mini-label">The same payment engine</span>${badge("Server-side", "neutral")}</div><h3>One link, one clear payment journey.</h3><div class="side-method"><span class="token-icon token-bank">₦</span><span><strong>Invoice email</strong><small>Optional live delivery</small></span></div><div class="side-method"><span class="token-icon token-usdt">₮</span><span><strong>USDT on Solana</strong><small>Reference-matched verification</small></span></div><div class="side-method"><span class="token-icon token-usdc">$</span><span><strong>USDC on Solana</strong><small>Recipient and mint checked</small></span></div><div class="side-method"><span class="token-icon token-sol">S</span><span><strong>SOL</strong><small>Finalized RPC verification</small></span></div><div class="side-note">${icon("lock")} Live email is optional; the secure payment link works independently.</div></aside>
     </div>
   </section>`, { compact: true });
 }
@@ -372,19 +383,39 @@ function invoiceStatusTone(status) {
 function renderInvoiceCreated() {
   const invoice = state.invoiceMeta;
   if (!invoice) return renderInvoice();
+  const emailAccepted = invoice.emailStatus === "accepted";
+  const emailFailed = invoice.emailStatus === "failed";
+  const emailConfigured = invoice.emailConfigured === true && invoice.emailStatus !== "not_configured";
+  const emailFeedback = state.sendNotice
+    ? `<div class="inline-note ${state.sendNoticeTone || ""}" role="status" aria-live="polite">${escapeHtml(state.sendNotice)}</div>`
+    : invoice.emailLastError
+      ? `<div class="inline-note warning" role="status" aria-live="polite">Last email attempt was not accepted: ${escapeHtml(invoice.emailLastError)} You can resend safely.</div>`
+      : emailAccepted
+      ? `<div class="inline-note good" role="status" aria-live="polite">Resend accepted the invoice email for ${escapeHtml(invoice.customerEmail)}. Inbox delivery is not confirmed.</div>`
+      : emailFailed
+        ? `<div class="inline-note warning" role="status" aria-live="polite">${escapeHtml(invoice.emailLastError || "Resend did not accept the email. You can safely try again.")}</div>`
+        : !emailConfigured
+          ? `<div class="inline-note warning" role="status" aria-live="polite">Live email delivery is not configured. Share the payment link instead.</div>`
+          : `<div class="inline-note">Live email is configured and ready. The payment link is also available to share.</div>`;
+  const resendControls = emailAccepted
+    ? state.sendResendConfirm
+      ? `<div class="resend-confirm" role="group" aria-label="Confirm invoice resend"><span>Send this invoice to ${escapeHtml(invoice.customerEmail)} again?</span><button class="secondary-button" data-action="cancel-resend">Cancel</button><button class="primary-button" data-action="confirm-resend" ${state.sendLoading ? "disabled" : ""}>Confirm resend</button></div>`
+      : `<button class="secondary-button" data-action="resend-invoice" ${state.sendLoading ? "disabled" : ""}>Resend invoice</button>`
+    : `<button class="primary-button" data-action="send-invoice" ${state.sendLoading ? "disabled" : ""}>${state.sendLoading ? '<span class="spinner"></span> Sending invoice…' : `Send invoice ${icon("arrow")}`}</button>`;
+  const acceptedMeta = emailAccepted ? `<p class="email-status-meta"><strong>Accepted by ${escapeHtml(invoice.emailProvider || "email provider")}</strong> · ${escapeHtml(formatDateTime(invoice.emailAcceptedAt || invoice.sentAt))}. Inbox delivery is not confirmed.</p>` : "";
   return shell(`<section class="tool-page page-width">
     <button class="back-link" data-action="create-invoice">${icon("back")} Create another invoice</button>
-    <div class="tool-intro"><div><div class="eyebrow">Invoice ready</div><h1>Send it, then let the customer pay.</h1></div><p>Your invoice has a unique reference and a shareable link. Judges can follow the customer experience from the simulated inbox.</p></div>
+    <div class="tool-intro"><div><div class="eyebrow">Invoice ready</div><h1>Send it, then let the customer pay.</h1></div><p>Your invoice has a unique reference and a shareable link. Email acceptance is recorded separately from confirmed inbox delivery.</p></div>
     <div class="invoice-created-grid">
-      <section class="form-card invoice-summary"><div class="form-card-head"><div><span class="mini-label">${escapeHtml(invoice.invoiceNumber)}</span><h2>${escapeHtml(invoice.description)}</h2></div>${badge(invoiceStatusLabel(invoice.status), invoiceStatusTone(invoice.status))}</div><div class="summary-total"><span>Amount due</span><strong>${formatNaira(invoice.amountNgn)}</strong></div><div class="summary-details"><span>From <strong>${escapeHtml(invoice.merchantName)}</strong></span><span>To <strong>${escapeHtml(invoice.customerName)}</strong> · ${escapeHtml(invoice.customerEmail)}</span></div><label class="share-label">Shareable payment link<input readonly value="${escapeHtml(invoice.shareLink)}" /></label><div class="button-row"><button class="secondary-button" data-action="copy" data-copy="${escapeHtml(invoice.shareLink)}">${state.copyNotice || "Copy link"}</button><button class="primary-button" data-action="send-invoice" ${state.sendLoading ? "disabled" : ""}>${state.sendLoading ? '<span class="spinner"></span> Sending…' : `Send invoice ${icon("arrow")}`}</button></div>${state.sendNotice ? `<div class="inline-note ${state.sendNotice.includes("not configured") || state.sendNotice.includes("did not") ? "warning" : "good"}" role="status">${escapeHtml(state.sendNotice)}</div>` : `<div class="inline-note">Live email delivery is optional. The link and simulated inbox are ready now.</div>`}</section>
-      <aside class="side-card journey-card"><div class="side-card-top"><span class="mini-label">Judge journey</span>${badge(invoice.demo ? "Demo environment" : "Live checkout", invoice.demo ? "simulated" : "good")}</div><h3>Experience both sides.</h3><button class="primary-button full-width" data-action="open-shared" data-token="${escapeHtml(invoice.shareToken)}">Open customer checkout ${icon("arrow")}</button><button class="secondary-button full-width" data-action="inbox">Open simulated inbox</button><button class="quiet-button full-width" data-action="invoices">View all invoices</button><p class="form-help">The simulated inbox never sends email or submits a blockchain transaction.</p></aside>
+      <section class="form-card invoice-summary"><div class="form-card-head"><div><span class="mini-label">${escapeHtml(invoice.invoiceNumber)}</span><h2>${escapeHtml(invoice.description)}</h2></div>${badge(invoiceStatusLabel(invoice.status), invoiceStatusTone(invoice.status))}</div><div class="summary-total"><span>Amount due</span><strong>${formatNaira(invoice.amountNgn)}</strong></div><div class="summary-details"><span>From <strong>${escapeHtml(invoice.merchantName)}</strong></span><span>To <strong>${escapeHtml(invoice.customerName)}</strong> · ${escapeHtml(invoice.customerEmail)}</span></div><label class="share-label">Shareable payment link<input readonly value="${escapeHtml(invoice.shareLink)}" /></label><div class="button-row invoice-actions"><button class="secondary-button" data-action="copy" data-copy="${escapeHtml(invoice.shareLink)}">${state.copyNotice || "Copy link"}</button>${resendControls}</div>${acceptedMeta}${emailFeedback}</section>
+      <aside class="side-card journey-card"><div class="side-card-top"><span class="mini-label">Customer payment</span>${badge("Live checkout", "good")}</div><h3>Open the customer payment.</h3><button class="primary-button full-width" data-action="open-shared" data-token="${escapeHtml(invoice.shareToken)}">Open customer checkout ${icon("arrow")}</button><button class="secondary-button full-width" data-action="copy" data-copy="${escapeHtml(invoice.shareLink)}">${state.copyNotice || "Copy link"}</button><button class="quiet-button full-width light-link" data-action="invoices">View all invoices</button><p class="form-help">Customers pay through the shared link. Payment status updates after verified checkout activity.</p></aside>
     </div>
   </section>`, { compact: true });
 }
 
 function renderInvoices() {
   const rows = state.invoices || [];
-  return shell(`<section class="tool-page page-width invoices-page"><div class="tool-intro"><div><div class="eyebrow">Merchant workspace</div><h1>Your invoices.</h1></div><p>Persistent records survive a restart. Paid status is only set by a verified payment or an explicitly labelled demo simulation.</p></div><div class="list-toolbar"><span class="mini-label">${rows.length} invoice${rows.length === 1 ? "" : "s"}</span><button class="primary-button" data-action="create-invoice">Create an Invoice ${icon("arrow")}</button></div>${state.listLoading ? `<div class="empty-state"><span class="spinner"></span><p>Loading invoices…</p></div>` : rows.length ? `<div class="invoice-list">${rows.map((invoice) => `<article class="invoice-row"><div><span class="mini-label">${escapeHtml(invoice.invoiceNumber)}</span><h2>${escapeHtml(invoice.description)}</h2><p>${escapeHtml(invoice.customerName)} · ${escapeHtml(invoice.customerEmail)}</p></div><div class="invoice-row-amount"><strong>${formatNaira(invoice.amountNgn)}</strong>${badge(invoiceStatusLabel(invoice.status), invoiceStatusTone(invoice.status))}</div><div class="invoice-row-actions"><button class="small-button" data-action="open-shared" data-token="${escapeHtml(invoice.shareToken)}">Open checkout</button><button class="small-button" data-action="copy" data-copy="${escapeHtml(invoice.shareLink)}">Copy link</button></div></article>`).join("")}</div>` : `<div class="empty-state"><p>No invoices yet.</p><button class="primary-button" data-action="create-invoice">Create your first invoice ${icon("arrow")}</button></div>`}</section>`, { compact: true });
+  return shell(`<section class="tool-page page-width invoices-page"><div class="tool-intro"><div><div class="eyebrow">Merchant workspace</div><h1>Your invoices.</h1></div><p>Persistent records survive a restart. Paid status is only set by a verified checkout.</p></div><div class="list-toolbar"><span class="mini-label">${rows.length} invoice${rows.length === 1 ? "" : "s"}</span><button class="primary-button" data-action="create-invoice">Create an Invoice ${icon("arrow")}</button></div>${state.listLoading ? `<div class="empty-state"><span class="spinner"></span><p>Loading invoices…</p></div>` : rows.length ? `<div class="invoice-list">${rows.map((invoice) => `<article class="invoice-row"><div><span class="mini-label">${escapeHtml(invoice.invoiceNumber)}</span><h2>${escapeHtml(invoice.description)}</h2><p>${escapeHtml(invoice.customerName)} · ${escapeHtml(invoice.customerEmail)}</p></div><div class="invoice-row-amount"><strong>${formatNaira(invoice.amountNgn)}</strong>${badge(invoiceStatusLabel(invoice.status), invoiceStatusTone(invoice.status))}</div><div class="invoice-row-actions"><button class="small-button" data-action="open-shared" data-token="${escapeHtml(invoice.shareToken)}">Open checkout</button><button class="small-button" data-action="copy" data-copy="${escapeHtml(invoice.shareLink)}">Copy link</button></div></article>`).join("")}</div>` : `<div class="empty-state"><p>No invoices yet.</p><button class="primary-button" data-action="create-invoice">Create your first invoice ${icon("arrow")}</button></div>`}</section>`, { compact: true });
 }
 
 function renderInbox() {
@@ -395,7 +426,7 @@ function renderInbox() {
 }
 
 function renderAuth() {
-  return shell(`<section class="tool-page page-width auth-page"><div class="auth-card"><div class="eyebrow">Merchant workspace</div><h1>Keep your invoices private.</h1><p>Sign in to create invoices, send them, and view merchant records. The customer checkout, simulated inbox, and shop demo stay available to judges.</p>${!state.authConfigured ? `<div class="form-error" role="alert">Merchant access is not configured on this deployment yet.</div>` : state.authError ? `<div class="form-error" role="alert">${escapeHtml(state.authError)}</div>` : ""}<form id="auth-form"><label>Merchant password<input id="adminPassword" name="password" type="password" required autocomplete="current-password" /></label><button class="primary-button full-width" type="submit" ${state.authLoading || !state.authConfigured ? "disabled" : ""}>${state.authLoading ? '<span class="spinner"></span> Checking…' : `Sign in ${icon("arrow")}`}</button></form><p class="form-help">This lightweight access check is for the merchant workspace only; it is not a registration system.</p></div></section>`, { compact: true });
+  return shell(`<section class="tool-page page-width auth-page"><div class="auth-card"><div class="eyebrow">Merchant workspace</div><h1>Keep your invoices private.</h1><p>Sign in to create invoices, send them, and view merchant records. Public customer experiences remain separate from this workspace.</p>${!state.authConfigured ? `<div class="form-error" role="alert">Merchant access is not configured on this deployment yet.</div>` : state.authError ? `<div class="form-error" role="alert">${escapeHtml(state.authError)}</div>` : ""}<form id="auth-form"><label for="adminPassword">Merchant password<div class="password-field"><input id="adminPassword" name="password" type="password" required autocomplete="current-password" /><button class="password-toggle" type="button" data-action="toggle-password" aria-label="Show password" aria-pressed="false">Show</button></div></label><button class="primary-button full-width" type="submit" ${state.authLoading || !state.authConfigured ? "disabled" : ""}>${state.authLoading ? '<span class="spinner"></span> Checking…' : `Sign in ${icon("arrow")}`}</button></form><p class="form-help">This lightweight access check is for the merchant workspace only; it is not a registration system.</p></div></section>`, { compact: true });
 }
 
 const shopProducts = [
@@ -474,7 +505,7 @@ function renderPaymentRequest(intent) {
   const isBank = intent.asset === "NGN";
   const networkLabel = intent.network === "devnet" ? "Solana devnet" : intent.network === "mainnet-beta" ? "Solana" : intent.network;
   const details = isBank ? `<div class="demo-payment-box"><strong>Demo bank transfer</strong><p>This option is simulated for the demo. Use the button below to complete it.</p><div class="payment-detail"><span>Reference</span><code>${escapeHtml(intent.invoiceNumber)}</code></div></div>` : `<div class="payment-details"><div class="payment-detail"><span>Amount</span><strong>${escapeHtml(intent.displayAmount)}</strong></div><div class="payment-detail"><span>Network</span><strong>${escapeHtml(networkLabel)}</strong></div><div class="payment-detail"><span>Receiving address</span><code>${escapeHtml(intent.recipient)}</code><button class="small-button" data-action="copy" data-copy="${escapeHtml(intent.recipient)}">Copy</button></div><div class="payment-detail"><span>Payment reference</span><code>${escapeHtml(intent.reference)}</code><button class="small-button" data-action="copy" data-copy="${escapeHtml(intent.reference)}">Copy</button></div>${intent.solanaPayUrl ? `<button class="secondary-button full-width" data-action="copy" data-copy="${escapeHtml(intent.solanaPayUrl)}">${state.copyNotice || "Copy Solana payment request"}</button>` : ""}</div>`;
-  const qr = !isBank && intent.qrDataUrl ? `<div class="payment-qr"><img src="${escapeHtml(intent.qrDataUrl)}" alt="Solana Pay QR code for ${escapeHtml(intent.displayAmount)}" /><small>Open with a Solana wallet</small></div>` : "";
+  const qr = !isBank && intent.qrDataUrl ? `<div class="payment-qr"><img src="${escapeHtml(intent.qrDataUrl)}" width="160" height="160" alt="Solana Pay QR code for ${escapeHtml(intent.displayAmount)}" /><small>Open with a Solana wallet</small></div>` : "";
   const simulationAction = isDemo && intent.status !== "confirmed" ? `<button class="primary-button full-width" data-action="simulate-payment" ${state.paymentStatusLoading ? "disabled" : ""}>${state.paymentStatusLoading ? '<span class="spinner"></span> Confirming demo payment…' : "Simulate customer payment"}</button>` : "";
   return `<div class="payment-request" aria-live="polite">
     <div class="payment-request-head"><div><span class="mini-label">${isBank ? "Demo payment request" : "Solana payment request"}</span><h3>${isDemo ? "Complete the customer payment." : "Scan or copy the payment details."}</h3></div>${badge(paymentStatusLabel(intent.status), statusTone)}</div>
@@ -777,6 +808,8 @@ async function createQuote(form) {
     state.selectedMethod = firstAvailable?.id || "bank";
     state.invoiceMeta = state.quote.invoice;
     state.sendNotice = "";
+    state.sendNoticeTone = "";
+    state.sendResendConfirm = false;
     state.customerMode = false;
     state.view = "invoice-created";
     state.invoiceAttemptId = "";
@@ -842,22 +875,41 @@ async function openSharedInvoice(token) {
   render();
 }
 
-async function sendInvoice() {
+async function sendInvoice({ resend = false } = {}) {
   if (!state.invoiceMeta || state.sendLoading) return;
   state.sendLoading = true;
   state.sendNotice = "";
+  state.sendNoticeTone = "";
+  state.sendResendConfirm = false;
   render();
   try {
-    const result = await api(`/api/invoices/${encodeURIComponent(state.invoiceMeta.id)}/send`, { method: "POST" });
+    const result = await api(`/api/invoices/${encodeURIComponent(state.invoiceMeta.id)}/send`, { method: "POST", body: JSON.stringify(resend ? { resend: true } : {}) });
     state.invoiceMeta = result.invoice;
-    state.sendNotice = result.email?.delivered ? "Invoice email sent. The same payment link is also ready to share." : (result.email?.reason || "Invoice marked as sent; share the link or use the simulated inbox.");
+    if (result.email?.accepted) {
+      state.sendNotice = `Resend accepted the invoice email for ${state.invoiceMeta.customerEmail}. Inbox delivery is not confirmed.`;
+      state.sendNoticeTone = "good";
+    } else {
+      state.sendNotice = result.email?.reason || "The email was not accepted. The payment link remains available; try again when ready.";
+      state.sendNoticeTone = "warning";
+    }
   } catch (error) {
     if (error.code === "AUTH_REQUIRED") { state.authenticated = false; state.pendingMerchantAction = "create"; state.view = "auth"; state.authError = "Your merchant session expired. Sign in again."; }
-    else state.sendNotice = friendlyError(error, "We couldn't send the invoice. The shareable link is still available.");
+    else {
+      state.sendNotice = friendlyError(error, "We couldn't send the invoice. The shareable link is still available; try again when ready.");
+      state.sendNoticeTone = "warning";
+    }
   } finally {
     state.sendLoading = false;
     render();
   }
+}
+
+function requestInvoiceResend() {
+  if (!state.invoiceMeta || state.sendLoading) return;
+  state.sendResendConfirm = true;
+  state.sendNotice = "";
+  state.sendNoticeTone = "";
+  render();
 }
 
 async function pay() {
@@ -1023,6 +1075,19 @@ document.addEventListener("click", (event) => {
   if (action === "refresh-quote") refreshQuote();
   if (action === "logout") logout();
   if (action === "send-invoice") sendInvoice();
+  if (action === "resend-invoice") requestInvoiceResend();
+  if (action === "confirm-resend") sendInvoice({ resend: true });
+  if (action === "cancel-resend") { state.sendResendConfirm = false; render(); }
+  if (action === "toggle-password") {
+    const input = $("#adminPassword");
+    if (input) {
+      const visible = input.type === "text";
+      input.type = visible ? "password" : "text";
+      target.textContent = visible ? "Show" : "Hide";
+      target.setAttribute("aria-label", visible ? "Show password" : "Hide password");
+      target.setAttribute("aria-pressed", String(!visible));
+    }
+  }
   if (action === "open-shared") openSharedInvoice(target.dataset.token);
   if (action === "load-demo" || action === "retry-demo") loadDemo(state.demoScenario);
   if (action === "demo-tab") loadDemo(target.dataset.scenario);
