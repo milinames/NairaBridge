@@ -273,6 +273,23 @@ button:disabled { cursor: not-allowed; }
 .payment-request { margin-top: 18px; padding: 17px; border: 1px solid #c9d8cc; border-radius: 11px; background: #f5faf3; }
 .payment-request-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding-bottom: 15px; border-bottom: 1px solid #dbe7dc; }
 .payment-request-head h3 { margin: 5px 0 0; color: var(--ink); font: 600 19px/1.15 var(--display); letter-spacing: -.04em; }
+.wallet-payment { display: grid; gap: 12px; margin-top: 16px; padding: 14px; border: 1px solid #8ab98e; border-radius: 10px; background: #eaf7e9; }
+.wallet-payment-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.wallet-payment-head > div { display: grid; gap: 3px; min-width: 0; }
+.wallet-payment-head strong { color: var(--ink); font: 700 15px var(--display); }
+.wallet-payment-head small { color: #4c6b5a; font-size: 11px; line-height: 1.45; }
+.wallet-mark { display: grid; place-items: center; flex: 0 0 auto; width: 31px; height: 31px; border-radius: 9px; background: var(--ink); color: var(--green); font: 700 12px var(--mono); }
+.wallet-network-note { display: flex; align-items: flex-start; gap: 8px; padding: 9px 10px; border: 1px solid #b7d6b6; border-radius: 8px; color: #315b42; background: #f5fbf2; font-size: 11px; line-height: 1.45; }
+.network-dot { flex: 0 0 auto; width: 7px; height: 7px; margin-top: 4px; border-radius: 50%; background: #3f9b5b; box-shadow: 0 0 0 3px #d9f0d8; }
+.wallet-network-check { display: flex; align-items: flex-start; gap: 8px; color: #3d5f4d; font-size: 11px; line-height: 1.4; cursor: pointer; }
+.wallet-network-check input { flex: 0 0 auto; width: 15px; height: 15px; margin: 0; accent-color: #1d6a43; }
+.wallet-network-check input:disabled { cursor: not-allowed; }
+.wallet-payment .primary-button { background: var(--ink); color: var(--green); }
+.wallet-payment .primary-button:hover { background: #173d2a; box-shadow: 0 8px 18px rgba(11,23,27,.14); }
+.transfer-payment { margin-top: 16px; padding-top: 15px; border-top: 1px solid #dbe7dc; }
+.transfer-payment-heading { display: grid; gap: 3px; margin-bottom: 4px; }
+.transfer-payment-heading strong { color: var(--ink); font: 700 14px var(--display); }
+.transfer-payment-heading small { color: #5d7467; font-size: 11px; line-height: 1.45; }
 .payment-request-grid { display: grid; grid-template-columns: 190px 1fr; gap: 20px; align-items: center; padding: 18px 0; }
 .payment-qr { display: grid; justify-items: center; gap: 8px; padding: 9px; background: white; border: 1px solid #d9e2d8; border-radius: 9px; }
 .payment-qr img { display: block; width: 160px; height: 160px; image-rendering: pixelated; }

@@ -17,6 +17,11 @@ const state = {
   copyNotice: "",
   paymentStatusLoading: false,
   paymentLoading: false,
+  walletPaymentLoading: false,
+  walletPaymentPending: false,
+  walletNetworkConfirmed: false,
+  walletError: "",
+  walletNotice: "",
   invoiceMeta: null,
   invoices: [],
   inbox: null,
@@ -59,6 +64,56 @@ function escapeHtml(value) {
 function requestId(prefix) {
   const suffix = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   return `${prefix}_${suffix}`;
+}
+
+let solanaWeb3Promise;
+
+function solanaWalletProvider() {
+  const phantom = globalThis.window?.phantom?.solana;
+  if (phantom?.isPhantom) return phantom;
+  const legacy = globalThis.window?.solana;
+  return legacy?.isPhantom ? legacy : null;
+}
+
+function solanaNetworkLabel(network) {
+  return network === "devnet" ? "Solana devnet" : network === "mainnet-beta" ? "Solana mainnet" : network;
+}
+
+function solanaRpcEndpoint(network) {
+  if (network === "devnet") return "https://api.devnet.solana.com";
+  if (network === "mainnet-beta") return "https://api.mainnet-beta.solana.com";
+  throw new Error("This wallet request has an unsupported Solana network.");
+}
+
+function normalizeWalletNetwork(value) {
+  const network = String(value || "").toLowerCase().replace(/^solana:/, "");
+  if (network.includes("devnet")) return "devnet";
+  if (network.includes("mainnet")) return "mainnet-beta";
+  return "";
+}
+
+function walletReportedNetwork(provider) {
+  return normalizeWalletNetwork(provider?.network || provider?.cluster || provider?.chain);
+}
+
+function resetWalletPaymentState() {
+  state.walletPaymentLoading = false;
+  state.walletPaymentPending = false;
+  state.walletNetworkConfirmed = false;
+  state.walletError = "";
+  state.walletNotice = "";
+}
+
+function decimalToAtomic(value, decimals) {
+  const [whole = "0", fraction = ""] = String(value).trim().split(".");
+  const normalizedFraction = `${fraction}${"0".repeat(decimals)}`.slice(0, decimals);
+  const digits = `${whole.replace(/^0+(?=\d)/, "")}${normalizedFraction}`.replace(/^0+(?=\d)/, "") || "0";
+  return Number(BigInt(digits));
+}
+
+function loadSolanaWeb3() {
+  solanaWeb3Promise ||= import("https://esm.sh/@solana/web3.js@1.98.4?bundle");
+  return solanaWeb3Promise;
 }
 
 function friendlyError(error, fallback = "We couldn't complete that request. Please try again.") {
@@ -503,17 +558,20 @@ function renderPaymentRequest(intent) {
   const signature = intent.transactionSignature ? `<a class="signature-link" href="https://explorer.solana.com/tx/${encodeURIComponent(intent.transactionSignature)}?cluster=${intent.network === "devnet" ? "devnet" : "mainnet-beta"}" target="_blank" rel="noreferrer">View transaction ${icon("external")}</a>` : "";
   const isDemo = intent.simulated;
   const isBank = intent.asset === "NGN";
-  const networkLabel = intent.network === "devnet" ? "Solana devnet" : intent.network === "mainnet-beta" ? "Solana" : intent.network;
+  const networkLabel = solanaNetworkLabel(intent.network);
   const details = isBank ? `<div class="demo-payment-box"><strong>Demo bank transfer</strong><p>This option is simulated for the demo. Use the button below to complete it.</p><div class="payment-detail"><span>Reference</span><code>${escapeHtml(intent.invoiceNumber)}</code></div></div>` : `<div class="payment-details"><div class="payment-detail"><span>Amount</span><strong>${escapeHtml(intent.displayAmount)}</strong></div><div class="payment-detail"><span>Network</span><strong>${escapeHtml(networkLabel)}</strong></div><div class="payment-detail"><span>Receiving address</span><code>${escapeHtml(intent.recipient)}</code><button class="small-button" data-action="copy" data-copy="${escapeHtml(intent.recipient)}">Copy</button></div><div class="payment-detail"><span>Payment reference</span><code>${escapeHtml(intent.reference)}</code><button class="small-button" data-action="copy" data-copy="${escapeHtml(intent.reference)}">Copy</button></div>${intent.solanaPayUrl ? `<button class="secondary-button full-width" data-action="copy" data-copy="${escapeHtml(intent.solanaPayUrl)}">${state.copyNotice || "Copy Solana payment request"}</button>` : ""}</div>`;
   const qr = !isBank && intent.qrDataUrl ? `<div class="payment-qr"><img src="${escapeHtml(intent.qrDataUrl)}" width="160" height="160" alt="Solana Pay QR code for ${escapeHtml(intent.displayAmount)}" /><small>Open with a Solana wallet</small></div>` : "";
   const simulationAction = isDemo && intent.status !== "confirmed" ? `<button class="primary-button full-width" data-action="simulate-payment" ${state.paymentStatusLoading ? "disabled" : ""}>${state.paymentStatusLoading ? '<span class="spinner"></span> Confirming demo payment…' : "Simulate customer payment"}</button>` : "";
+  const walletAction = !isDemo && !isBank && intent.status !== "confirmed" ? `<section class="wallet-payment" aria-label="Pay with wallet"><div class="wallet-payment-head"><div><span class="mini-label">Option 1</span><strong>Pay with Wallet</strong><small>Connect Phantom or open a compatible wallet. The request uses this exact amount, recipient, reference and ${escapeHtml(networkLabel)} network.</small></div><span class="wallet-mark">W</span></div><div class="wallet-network-note"><span class="network-dot"></span><span>Wallet network: <strong>${escapeHtml(networkLabel)}</strong>. NairaBridge will not switch networks for you.</span></div><label class="wallet-network-check"><input type="checkbox" data-action="wallet-network-confirm" ${state.walletNetworkConfirmed ? "checked" : ""} ${state.walletPaymentLoading || state.walletPaymentPending ? "disabled" : ""} /><span>I confirm my wallet is set to ${escapeHtml(networkLabel)}.</span></label><button class="primary-button full-width" data-action="wallet-pay" ${!state.walletNetworkConfirmed || state.walletPaymentLoading || state.walletPaymentPending ? "disabled" : ""}>${state.walletPaymentLoading ? (state.walletNotice.startsWith("Transaction submitted") ? '<span class="spinner"></span> Confirming payment…' : state.walletNotice.startsWith("Waiting for wallet") ? '<span class="spinner"></span> Waiting for approval…' : '<span class="spinner"></span> Preparing wallet…') : "Pay with Wallet"}</button>${state.walletError ? `<div class="form-error" role="alert">${escapeHtml(state.walletError)}</div>` : ""}${state.walletNotice ? `<div class="inline-note ${state.walletNotice === "Payment cancelled." ? "warning" : "good"}" role="status">${escapeHtml(state.walletNotice)}</div>` : ""}</section>` : "";
+  const transferHeading = !isDemo && !isBank ? `<div class="transfer-payment-heading"><span class="mini-label">Option 2</span><strong>Pay by Crypto Transfer</strong><small>Use the QR code, copy the Solana Pay request, or send the exact amount to the receiving address.</small></div>` : "";
   return `<div class="payment-request" aria-live="polite">
     <div class="payment-request-head"><div><span class="mini-label">${isBank ? "Demo payment request" : "Solana payment request"}</span><h3>${isDemo ? "Complete the customer payment." : "Scan or copy the payment details."}</h3></div>${badge(paymentStatusLabel(intent.status), statusTone)}</div>
     ${isDemo ? `<div class="demo-disclosure">${icon("pulse")} Simulated payment · no blockchain transaction will be submitted.</div>` : ""}
-    <div class="payment-request-grid">${qr}${details}</div>
-    <div class="payment-verification ${statusTone}"><span class="result-icon">${intent.status === "confirmed" ? icon("check") : icon("pulse")}</span><div><strong>${escapeHtml(intent.message || "Waiting for payment.")}</strong><small>${intent.receivedAmount ? `Detected ${escapeHtml(intent.receivedAmount)}.` : isDemo ? "Use the demo button to complete this payment." : "Payment safety checks run automatically while this checkout is open."} ${signature}</small></div></div>
+    ${walletAction}
+    <section class="transfer-payment">${transferHeading}<div class="payment-request-grid">${qr}${details}</div></section>
+    <div class="payment-verification ${statusTone}"><span class="result-icon">${intent.status === "confirmed" ? icon("check") : icon("pulse")}</span><div><strong>${escapeHtml(intent.message || "Waiting for payment.")}</strong><small>${intent.receivedAmount ? `Detected ${escapeHtml(intent.receivedAmount)}.` : isDemo ? "Use the demo button to complete this payment." : "Payment safety checks continue in the background, even if you close this checkout."} ${signature}</small></div></div>
     ${intent.status === "confirmed" ? renderReceipt(intent) : isDemo ? simulationAction : `<div class="signature-fallback"><span class="mini-label">Manual check</span><form id="signature-form"><label for="transactionSignature">If your wallet did not include the reference, paste the transaction signature<input id="transactionSignature" name="signature" placeholder="Solana transaction signature" autocomplete="off" /><button class="secondary-button" type="submit">Verify signature</button></label></form></div><button class="primary-button full-width" data-action="check-payment" ${state.paymentStatusLoading ? "disabled" : ""}>${state.paymentStatusLoading ? '<span class="spinner"></span> Checking…' : "Check for payment"}</button>`}
-    ${intent.status === "confirmed" ? "" : `<p class="payment-request-note">${isDemo ? "Demo payment — no real funds are transferred." : `Automatic payment checks are read-only. ${intent.expiresAt ? `Quote expires in ${remainingSeconds(intent.expiresAt)} seconds.` : ""}`}</p>`}
+    ${intent.status === "confirmed" ? "" : `<p class="payment-request-note">${isDemo ? "Demo payment — no real funds are transferred." : `Automatic read-only checks continue after you close this page. ${intent.expiresAt ? `Quote expires in ${remainingSeconds(intent.expiresAt)} seconds.` : ""}`}</p>`}
   </div>`;
 }
 
@@ -625,6 +683,7 @@ async function startShopCheckout() {
     state.invoiceMeta = result.invoice;
     state.selectedMethod = result.quote.methods.find((method) => method.available && method.type === "crypto")?.id || "bank";
     state.paymentIntent = null;
+    resetWalletPaymentState();
     state.paymentResult = null;
     state.quoteExpired = false;
     state.customerMode = true;
@@ -657,6 +716,7 @@ async function startScenarioCheckout(scenario) {
     state.selectedMethod = preferredMethod?.id || result.quote.methods.find((method) => method.available && method.type === "crypto")?.id || "bank";
     state.paymentIntent = null;
     state.paymentAttemptId = "";
+    resetWalletPaymentState();
     state.paymentResult = null;
     state.quoteExpired = false;
     state.customerMode = true;
@@ -685,6 +745,7 @@ async function refreshQuote() {
     state.invoiceMeta = result.invoice;
     state.paymentIntent = null;
     state.paymentAttemptId = "";
+    resetWalletPaymentState();
     state.quoteExpired = false;
     state.selectedMethod = result.quote.methods.find((method) => method.available && method.type === "crypto")?.id || result.quote.methods.find((method) => method.available)?.id || "bank";
   } catch (error) {
@@ -746,6 +807,30 @@ function terminalPayment(status) {
   return ["confirmed", "underpaid", "late", "duplicate", "ambiguous"].includes(status);
 }
 
+function walletPaymentStatusMessage(intent) {
+  if (intent?.status === "confirmed") return "Payment confirmed successfully.";
+  if (intent?.status === "underpaid") return `Payment failed: ${intent.message || "The amount received was below the quoted amount."}`;
+  if (intent?.status === "late") return `Payment failed: ${intent.message || "The payment arrived after the quote expired."}`;
+  if (intent?.status === "duplicate") return `Payment failed: ${intent.message || "This transaction was already used for another payment."}`;
+  if (intent?.status === "ambiguous") return `Payment failed: ${intent.message || "The payment could not be matched safely to this invoice."}`;
+  return "Transaction submitted. Confirming payment…";
+}
+
+function applyWalletPaymentStatus(intent) {
+  if (!intent) return;
+  if (intent.status === "confirmed") {
+    state.walletPaymentPending = false;
+    state.walletError = "";
+    state.walletNotice = walletPaymentStatusMessage(intent);
+  } else if (terminalPayment(intent.status)) {
+    state.walletPaymentPending = false;
+    state.walletNotice = "";
+    state.walletError = walletPaymentStatusMessage(intent);
+  } else if (state.walletPaymentPending || state.walletPaymentLoading) {
+    state.walletNotice = walletPaymentStatusMessage(intent);
+  }
+}
+
 async function pollPaymentStatus(force = false) {
   const intent = state.paymentIntent;
   if (!intent || intent.simulated || intent.asset === "NGN" || terminalPayment(intent.status) || state.paymentPollInFlight) return;
@@ -756,6 +841,7 @@ async function pollPaymentStatus(force = false) {
     const result = await api(`/api/payment-intent/${encodeURIComponent(intent.id)}/status`);
     state.paymentIntent = result.paymentIntent;
     if (result.invoice) state.invoiceMeta = result.invoice;
+    applyWalletPaymentStatus(result.paymentIntent);
     render();
   } catch {
     // Keep the existing status visible; the manual check remains available.
@@ -857,6 +943,7 @@ async function openSharedInvoice(token) {
   state.paymentError = "";
   state.paymentIntent = null;
   state.paymentAttemptId = "";
+  resetWalletPaymentState();
   state.customerMode = true;
   state.shopMode = false;
   state.shareToken = token;
@@ -920,6 +1007,7 @@ async function pay() {
   state.paymentResult = null;
   state.paymentError = "";
   state.paymentIntent = null;
+  resetWalletPaymentState();
   render();
   try {
     const result = await api("/api/payment-intent", { method: "POST", headers: { "Idempotency-Key": state.paymentAttemptId }, body: JSON.stringify({ quoteId: state.quote.quoteId, method: state.selectedMethod, idempotencyKey: state.paymentAttemptId }) });
@@ -933,6 +1021,93 @@ async function pay() {
   }
 }
 
+function openWalletRequest(intent) {
+  if (!intent?.solanaPayUrl) throw new Error("This payment does not have a compatible wallet request.");
+  const opened = window.open(intent.solanaPayUrl, "_blank", "noopener,noreferrer");
+  if (!opened) window.location.href = intent.solanaPayUrl;
+}
+
+async function payWithWallet() {
+  const intent = state.paymentIntent;
+  if (!intent || intent.simulated || intent.asset === "NGN" || state.walletPaymentLoading || state.walletPaymentPending) return;
+  if (!intent.solanaPayUrl || !["devnet", "mainnet-beta"].includes(intent.network)) {
+    state.walletError = "This payment does not have a supported Solana wallet request.";
+    render();
+    return;
+  }
+
+  state.walletPaymentLoading = true;
+  state.walletPaymentPending = true;
+  state.walletError = "";
+  state.walletNotice = "";
+  render();
+  try {
+    const provider = solanaWalletProvider();
+    if (!provider) {
+      openWalletRequest(intent);
+      state.walletNotice = `No Phantom browser provider was detected. The ${solanaNetworkLabel(intent.network)} payment request was opened for a compatible wallet.`;
+      state.walletPaymentPending = false;
+      return;
+    }
+
+    const reportedNetwork = walletReportedNetwork(provider);
+    if (reportedNetwork && reportedNetwork !== intent.network) {
+      throw new Error(`Your wallet is on ${solanaNetworkLabel(reportedNetwork)}. Switch it to ${solanaNetworkLabel(intent.network)} before approving.`);
+    }
+    state.walletNotice = "Waiting for wallet approval…";
+    render();
+    await provider.connect();
+    const publicKeyValue = provider.publicKey?.toBase58?.() || String(provider.publicKey || "");
+    if (!publicKeyValue) throw new Error("The wallet did not share a public address.");
+    const connectedNetwork = walletReportedNetwork(provider);
+    if (connectedNetwork && connectedNetwork !== intent.network) {
+      throw new Error(`Your wallet is on ${solanaNetworkLabel(connectedNetwork)}. Switch it to ${solanaNetworkLabel(intent.network)} before approving.`);
+    }
+
+    if (intent.asset !== "SOL") {
+      openWalletRequest(intent);
+      state.walletNotice = `Wallet request opened for the exact ${intent.asset} amount. Approve it on ${solanaNetworkLabel(intent.network)}.`;
+      state.walletPaymentPending = false;
+      return;
+    }
+
+    const { Connection, PublicKey, SystemProgram, Transaction } = await loadSolanaWeb3();
+    const connection = new Connection(solanaRpcEndpoint(intent.network), "confirmed");
+    const { blockhash } = await connection.getLatestBlockhash("confirmed");
+    const payer = new PublicKey(publicKeyValue);
+    const recipient = new PublicKey(intent.recipient);
+    const reference = new PublicKey(intent.reference);
+    const transfer = SystemProgram.transfer({
+      fromPubkey: payer,
+      toPubkey: recipient,
+      lamports: decimalToAtomic(intent.amount, intent.decimals),
+    });
+    transfer.keys.push({ pubkey: reference, isSigner: false, isWritable: false });
+    const transaction = new Transaction({ feePayer: payer, recentBlockhash: blockhash }).add(transfer);
+    state.walletNotice = "Waiting for wallet approval…";
+    render();
+    const result = await provider.signAndSendTransaction(transaction, { preflightCommitment: "confirmed" });
+    const signature = typeof result?.signature === "string" ? result.signature : result?.signature?.toString?.();
+    if (!signature) throw new Error("The wallet did not return a transaction signature.");
+
+    state.walletNotice = "Transaction submitted. Confirming payment…";
+    render();
+    const verification = await api(`/api/payment-intent/${encodeURIComponent(intent.id)}/verify-signature`, { method: "POST", body: JSON.stringify({ signature }) });
+    state.paymentIntent = verification.paymentIntent;
+    if (verification.invoice) state.invoiceMeta = verification.invoice;
+    applyWalletPaymentStatus(verification.paymentIntent);
+  } catch (error) {
+    const message = String(error?.message || "");
+    const cancelled = message.toLowerCase().includes("rejected") || message.toLowerCase().includes("cancelled") || message.toLowerCase().includes("canceled") || error?.code === 4001;
+    state.walletPaymentPending = false;
+    state.walletNotice = cancelled ? "Payment cancelled." : "";
+    state.walletError = cancelled ? "" : `Payment failed: ${message || "We couldn't complete the wallet payment. Use the QR code or transfer details below."}`;
+  } finally {
+    state.walletPaymentLoading = false;
+    render();
+  }
+}
+
 async function checkPayment() {
   if (!state.paymentIntent || state.paymentStatusLoading) return;
   state.paymentStatusLoading = true;
@@ -942,6 +1117,7 @@ async function checkPayment() {
     const result = await api(`/api/payment-intent/${encodeURIComponent(state.paymentIntent.id)}/status`);
     state.paymentIntent = result.paymentIntent;
     if (result.invoice) state.invoiceMeta = result.invoice;
+    applyWalletPaymentStatus(result.paymentIntent);
   } catch (error) {
     state.paymentError = friendlyError(error, "We couldn't check the payment yet. Please try again.");
   } finally {
@@ -960,6 +1136,7 @@ async function verifySignature(form) {
     const result = await api(`/api/payment-intent/${encodeURIComponent(state.paymentIntent.id)}/verify-signature`, { method: "POST", body: JSON.stringify({ signature }) });
     state.paymentIntent = result.paymentIntent;
     if (result.invoice) state.invoiceMeta = result.invoice;
+    applyWalletPaymentStatus(result.paymentIntent);
   } catch (error) {
     state.paymentError = friendlyError(error, "We couldn't verify that transaction. Please try again.");
   } finally {
@@ -1092,8 +1269,10 @@ document.addEventListener("click", (event) => {
   if (action === "load-demo" || action === "retry-demo") loadDemo(state.demoScenario);
   if (action === "demo-tab") loadDemo(target.dataset.scenario);
   if (action === "sample-checkout") { state.view = "shop"; render(); }
-  if (action === "choose-method") { state.selectedMethod = target.dataset.method; state.paymentResult = null; state.paymentIntent = null; state.paymentAttemptId = ""; state.paymentError = ""; state.copyNotice = ""; state.quoteExpired = false; render(); }
+  if (action === "choose-method") { state.selectedMethod = target.dataset.method; state.paymentResult = null; state.paymentIntent = null; state.paymentAttemptId = ""; state.paymentError = ""; resetWalletPaymentState(); state.copyNotice = ""; state.quoteExpired = false; render(); }
+  if (action === "wallet-network-confirm") { state.walletNetworkConfirmed = target.checked; state.walletError = ""; render(); }
   if (action === "pay") pay();
+  if (action === "wallet-pay") payWithWallet();
   if (action === "check-payment") checkPayment();
   if (action === "simulate-payment") simulatePayment();
   if (action === "copy") copyValue(target.dataset.copy || "");

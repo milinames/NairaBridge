@@ -62,7 +62,7 @@ If every configured model fails, the app returns an explicit unavailable assessm
 - A single backend monitor checks persisted outstanding genuine intents every 15 seconds, one intent per cycle, and resumes them after restart. Browser checkout polling remains a prompt status update, not the only detection path.
 - Reference matching is preferred; ordinary transfers can be fallback-matched only when recipient, token, amount, finality, and invoice uniqueness agree. Ambiguous transfers are held for review instead of being assigned automatically.
 - Underpayments, late payments, duplicate signatures, and ambiguous transfers are surfaced as non-confirmed states. Duplicate signatures remain protected after restart by a durable unique index.
-- No wallet connection, private-key handling, custody, signing, swap execution, refund execution, or SOL-to-stablecoin conversion is included. Bank transfer remains a labelled demonstration option. Any actual conversion after receiving SOL is outside this MVP.
+- NairaBridge never handles private keys or custody. Genuine crypto checkout offers a direct browser-wallet handoff for native SOL when a compatible provider such as Phantom is available, using the persisted intent's amount, recipient, network, and reference; QR, Solana Pay request, address, and manual transfer remain available as the fallback. Bank transfer remains a labelled demonstration option. Any actual conversion after receiving SOL is outside this MVP.
 
 ## Invoice lifecycle and storage
 

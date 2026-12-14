@@ -1,0 +1,46 @@
+{
+  "label": "Solana Devnet genuine payment",
+  "invoiceNumber": "NB-20261214-6E9411F1",
+  "invoiceAmountNgn": 1000,
+  "invoiceStatus": "paid",
+  "paidAt": "2026-12-14T00:57:08.014Z",
+  "quote": {
+    "source": "CoinGecko",
+    "rateIsSimulated": false,
+    "exchangeRateNgnPerSol": 79198,
+    "quotedAmount": "0.012627 SOL",
+    "quoteExpiresAt": "2026-12-14T00:57:28.077Z",
+    "marketUpdatedAt": "2026-12-14T00:54:54.000Z",
+    "fetchedAt": "2026-12-14T00:55:56.647Z",
+    "feeNgn": 0
+  },
+  "payment": {
+    "environment": "devnet",
+    "network": "Solana devnet",
+    "asset": "SOL",
+    "status": "confirmed",
+    "receivedAmount": "0.012627 SOL",
+    "receivedAtomic": "12627000",
+    "matchedBy": "reference+merchant address",
+    "reference": "79RrokM6drrzTJfs1xf9Cq4N1pgnaRBWgcqRHeQCx2bR"
+  },
+  "blockchain": {
+    "transactionSignature": "4Grygh4FhJQnrbZMe5wPw2QNVFGYuD5NF2eDMAMAMe7JyVuft8feAEosnTvHRPnLmckSGmfgHoFM5yiqv9egBPru",
+    "explorerUrl": "https://explorer.solana.com/tx/4Grygh4FhJQnrbZMe5wPw2QNVFGYuD5NF2eDMAMAMe7JyVuft8feAEosnTvHRPnLmckSGmfgHoFM5yiqv9egBPru?cluster=devnet",
+    "slot": 532809350,
+    "finalized": true,
+    "transactionError": null,
+    "merchantAddress": "7xwVECFYcUdoizaJL97fG9m25Kgk6YJFcpzYaMZHKNMY",
+    "merchantReceivedLamports": 12627000,
+    "customerAddress": "redacted"
+  },
+  "privacy": {
+    "customerName": "redacted",
+    "customerEmail": "redacted",
+    "customerWallet": "redacted in evidence views"
+  },
+  "artifacts": [
+    "paid-invoice-receipt-devnet.png",
+    "solana-devnet-explorer-reference.png"
+  ]
+}
