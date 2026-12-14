@@ -84,12 +84,9 @@ button:disabled { cursor: not-allowed; }
 .preview-footer { margin-top: 18px; color: #71807e; font-size: 11px; }
 .live-pulse { display: inline-flex; align-items: center; gap: 5px; }
 .live-pulse i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--green-strong); box-shadow: 0 0 0 4px rgba(94,203,123,.14); }
-.visual-callout { position: absolute; z-index: 1; display: flex; align-items: center; gap: 8px; color: #c0d4d0; font-size: 11px; }
-.visual-callout span { display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid #59706d; border-radius: 50%; color: var(--green); font-size: 10px; }
-.callout-one { top: 112px; left: 14px; }
-.callout-two { right: 20px; bottom: 18px; color: var(--green); }
 .checkout-preview .status-badge.good { color: #1f6d3f; background: #e3f6e0; border-color: #88bc86; }
 .token-icon { display: grid; place-items: center; width: 31px; height: 31px; flex: 0 0 auto; border-radius: 50%; font: 700 14px var(--display); }
+.token-glyph { width: 20px; height: 20px; }
 .token-usdt { color: #177c70; background: #c8f2e7; }
 .token-usdc { color: #3457a5; background: #dbe4ff; }
 .token-sol { color: #664b9a; background: #e8dcff; }

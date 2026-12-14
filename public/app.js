@@ -211,6 +211,20 @@ function icon(name, className = "") {
   return `<svg class="icon ${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.pulse}</svg>`;
 }
 
+function tokenIcon(asset) {
+  const normalized = String(asset || "").toUpperCase();
+  if (normalized === "USDT") {
+    return `<span class="token-icon token-usdt" role="img" aria-label="USDT"><svg class="token-glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7.3 8.4h9.4M12 8.4v7.2M8.7 11.3c1.9.7 4.7.7 6.6 0" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span>`;
+  }
+  if (normalized === "USDC") {
+    return `<span class="token-icon token-usdc" role="img" aria-label="USDC"><svg class="token-glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M14.7 9.4c-.5-.7-1.3-1-2.5-1-1.4 0-2.3.6-2.3 1.5 0 2.4 5.3 1.1 5.3 3.6 0 .9-.9 1.6-2.5 1.6-1.2 0-2.1-.3-2.8-1M12 7.2v9.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span>`;
+  }
+  if (normalized === "SOL") {
+    return `<span class="token-icon token-sol" role="img" aria-label="SOL"><svg class="token-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.4 6.2h11.7l-2.3 2.3H4.1zM6.4 10.9h11.7l-2.3 2.3H4.1zM6.4 15.6h11.7l-2.3 2.3H4.1z" fill="currentColor"/></svg></span>`;
+  }
+  return `<span class="token-icon token-bank" aria-hidden="true">₦</span>`;
+}
+
 function badge(text, tone = "neutral") {
   return `<span class="status-badge ${tone}"><span class="status-dot"></span>${escapeHtml(text)}</span>`;
 }
@@ -271,14 +285,12 @@ function renderHome() {
           <div class="preview-divider"></div>
           <div class="preview-label">Customer pays with</div>
           <div class="preview-methods">
-            <div class="preview-method active"><span class="token-icon token-usdt">₮</span><span><strong>USDT</strong><small>on Solana</small></span><b>93.35</b></div>
-            <div class="preview-method"><span class="token-icon token-usdc">$</span><span><strong>USDC</strong><small>on Solana</small></span><b>93.36</b></div>
-            <div class="preview-method"><span class="token-icon token-sol">S</span><span><strong>SOL</strong><small>quote updates faster</small></span><b>0.66</b></div>
+            <div class="preview-method active">${tokenIcon("USDT")}<span><strong>USDT</strong><small>on Solana</small></span><b>93.35</b></div>
+            <div class="preview-method">${tokenIcon("USDC")}<span><strong>USDC</strong><small>on Solana</small></span><b>93.36</b></div>
+            <div class="preview-method">${tokenIcon("SOL")}<span><strong>SOL</strong><small>quote updates faster</small></span><b>0.66</b></div>
           </div>
           <div class="preview-footer"><span>Locked for 90 seconds</span><span class="live-pulse"><i></i> Market checked</span></div>
         </div>
-        <div class="visual-callout callout-one"><span>01</span><strong>price in NGN</strong></div>
-        <div class="visual-callout callout-two"><span>02</span><strong>pay on Solana</strong></div>
       </div>
     </section>
 
@@ -341,7 +353,7 @@ const demoHubCopy = {
     description: "Compare normal live CoinGecko pricing with two clearly labelled sample conditions. Each scenario opens the shared checkout with the available payment choices, countdown, simulated payment and receipt.",
     note: "Normal market uses live data; sample conditions are never presented as live pricing.",
     action: "Explore market scenarios",
-    actionName: "demo",
+    actionName: "demo-scenarios",
     steps: ["Normal market", "Unstable market", "Stablecoin instability"],
   },
 };
@@ -387,7 +399,7 @@ function renderDemoData(data) {
         <div class="evidence-foot"><span>SOL price movement</span><strong>${snapshot.solVolatility24h === null ? "—" : `${snapshot.solVolatility24h}% / 24h`}</strong><span>Distance from $1</span><strong>USDT ${snapshot.stablecoinDeviation.USDT}% · USDC ${snapshot.stablecoinDeviation.USDC}%</strong></div>
         <p class="data-note">${escapeHtml(snapshot.liquidity.note)}</p>
       </div>
-      <div class="decision-column"><div class="column-title"><span>What changes for the customer</span><span class="column-rule"></span></div>${decision}<div class="option-row">${methods.filter((method) => method.type === "crypto").map((method) => `<div class="decision-option"><span class="token-icon token-${method.asset.toLowerCase()}">${method.asset === "USDT" ? "₮" : method.asset === "USDC" ? "$" : "S"}</span><span><strong>${method.asset}</strong><small>${method.available ? `${method.quoteValiditySeconds}s quote` : "Paused for this quote"}</small></span><b class="${method.available ? "available" : "restricted"}">${method.available ? "Available" : "Paused"}</b></div>`).join("")}</div><div class="activity-mini">${activity.slice(-2).map((item) => `<div><span class="activity-dot"></span><span><strong>${escapeHtml(item.label)}</strong><small>${escapeHtml(item.detail)}</small></span></div>`).join("")}</div><button class="primary-button demo-checkout-button" data-action="scenario-checkout" data-scenario="${escapeHtml(data.scenario)}" ${!assessment.available || state.paymentLoading ? "disabled" : ""}>${state.paymentLoading ? '<span class="spinner"></span> Preparing checkout…' : `${escapeHtml(scenario.action)} ${icon("arrow")}`}</button></div>
+      <div class="decision-column"><div class="column-title"><span>What changes for the customer</span><span class="column-rule"></span></div>${decision}<div class="option-row">${methods.filter((method) => method.type === "crypto").map((method) => `<div class="decision-option">${tokenIcon(method.asset)}<span><strong>${method.asset}</strong><small>${method.available ? `${method.quoteValiditySeconds}s quote` : "Paused for this quote"}</small></span><b class="${method.available ? "available" : "restricted"}">${method.available ? "Available" : "Paused"}</b></div>`).join("")}</div><div class="activity-mini">${activity.slice(-2).map((item) => `<div><span class="activity-dot"></span><span><strong>${escapeHtml(item.label)}</strong><small>${escapeHtml(item.detail)}</small></span></div>`).join("")}</div><button class="primary-button demo-checkout-button" data-action="scenario-checkout" data-scenario="${escapeHtml(data.scenario)}" ${!assessment.available || state.paymentLoading ? "disabled" : ""}>${state.paymentLoading ? '<span class="spinner"></span> Preparing checkout…' : `${escapeHtml(scenario.action)} ${icon("arrow")}`}</button></div>
     </div>
   </div>`;
 }
@@ -422,7 +434,7 @@ function renderInvoice() {
         <button class="primary-button full-width" type="submit" ${state.invoiceLoading ? "disabled" : ""}>${state.invoiceLoading ? '<span class="spinner"></span> Checking the market…' : `Create invoice & quote ${icon("arrow")}`}</button>
         <p class="form-help">Your customer receives a unique invoice number and a shareable checkout link. Names and emails stay out of the market assessment.</p>
       </form>
-      <aside class="side-card"><div class="side-card-top"><span class="mini-label">The same payment engine</span>${badge("Server-side", "neutral")}</div><h3>One link, one clear payment journey.</h3><div class="side-method"><span class="token-icon token-bank">₦</span><span><strong>Invoice email</strong><small>Optional live delivery</small></span></div><div class="side-method"><span class="token-icon token-usdt">₮</span><span><strong>USDT on Solana</strong><small>Reference-matched verification</small></span></div><div class="side-method"><span class="token-icon token-usdc">$</span><span><strong>USDC on Solana</strong><small>Recipient and mint checked</small></span></div><div class="side-method"><span class="token-icon token-sol">S</span><span><strong>SOL</strong><small>Finalized RPC verification</small></span></div><div class="side-note">${icon("lock")} Live email is optional; the secure payment link works independently.</div></aside>
+      <aside class="side-card"><div class="side-card-top"><span class="mini-label">The same payment engine</span>${badge("Server-side", "neutral")}</div><h3>One link, one clear payment journey.</h3><div class="side-method">${tokenIcon("NGN")}<span><strong>Invoice email</strong><small>Optional live delivery</small></span></div><div class="side-method">${tokenIcon("USDT")}<span><strong>USDT on Solana</strong><small>Reference-matched verification</small></span></div><div class="side-method">${tokenIcon("USDC")}<span><strong>USDC on Solana</strong><small>Recipient and mint checked</small></span></div><div class="side-method">${tokenIcon("SOL")}<span><strong>SOL</strong><small>Finalized RPC verification</small></span></div><div class="side-note">${icon("lock")} Live email is optional; the secure payment link works independently.</div></aside>
     </div>
   </section>`, { compact: true });
 }
@@ -499,7 +511,7 @@ function renderShop() {
   const buttonLabel = state.paymentLoading
     ? '<span class="spinner"></span> Preparing your checkout…'
     : `<span class="shop-pay-label">Pay with crypto ${icon("arrow")}</span><span class="shop-pay-brand"><span class="brand-mark brand-mark-small">N</span>Powered by NairaBridge</span>`;
-  return shell(`<section class="tool-page page-width shop-page"><button class="back-link" data-action="demo-hub">${icon("back")} Back to demo selection</button><div class="shop-brand-line"><span class="shop-logo">KM</span><div><div class="eyebrow">Sample Nigerian storefront</div><h1>Kora Market</h1><p>Lagos-made essentials, priced in naira.</p></div><span class="shop-demo-tag">Demo shop</span></div><div class="shop-layout"><section class="shop-products"><div class="section-heading compact-heading"><div><span class="mini-label">Shop the collection</span><h2>Choose one item</h2></div><p>Bank transfer is shown as a simulated option. Crypto checkout uses the same NairaBridge quote and payment engine.</p></div>${shopProducts.map((product) => `<button class="shop-product ${product.id === selected.id ? "selected" : ""}" data-action="select-product" data-product="${product.id}"><span class="shop-product-image">${product.id === "woven-tote" ? "WT" : product.id === "ceramic-cup" ? "CC" : "LS"}</span><span><strong>${escapeHtml(product.name)}</strong><small>${escapeHtml(product.detail)}</small></span><b>${formatNaira(product.price)}</b></button>`).join("")}</section><aside class="shop-cart"><div class="shop-cart-head"><span class="shop-cart-icon">${icon("inbox")}</span><span><strong>Your order</strong><small>Demo cart · 1 item</small></span></div><div class="cart-line"><span>${escapeHtml(selected.name)}</span><strong>${formatNaira(selected.price)}</strong></div><div class="cart-line muted"><span>Delivery</span><span>Included</span></div><div class="shop-total"><span>Order total</span><strong>${formatNaira(selected.price)}</strong></div><div class="shop-pay-choice"><span class="choice-icon">₦</span><span><strong>Bank transfer</strong><small>Simulated option</small></span></div><div class="shop-pay-choice chosen"><span class="choice-icon">S</span><span><strong>Pay with crypto</strong><small>Powered by NairaBridge</small></span></div><button class="primary-button shop-pay-button full-width" data-action="shop-pay" ${state.paymentLoading ? "disabled" : ""}>${buttonLabel}</button>${state.paymentError ? `<div class="form-error" role="alert">${escapeHtml(state.paymentError)}</div>` : ""}<div class="demo-disclosure">${icon("pulse")} Demo order only. No funds move.</div></aside></div></section>`, { compact: true });
+  return shell(`<section class="tool-page page-width shop-page"><button class="back-link" data-action="demo-hub">${icon("back")} Back to demo selection</button><div class="shop-brand-line"><span class="shop-logo">KM</span><div><div class="eyebrow">Sample Nigerian storefront</div><h1>Kora Market</h1><p>Lagos-made essentials, priced in naira.</p></div><span class="shop-demo-tag">Demo shop</span></div><div class="shop-layout"><section class="shop-products"><div class="section-heading compact-heading"><div><span class="mini-label">Shop the collection</span><h2>Choose one item</h2></div><p>Bank transfer is shown as a simulated option. Crypto checkout uses the same NairaBridge quote and payment engine.</p></div>${shopProducts.map((product) => `<button class="shop-product ${product.id === selected.id ? "selected" : ""}" data-action="select-product" data-product="${product.id}"><span class="shop-product-image">${product.id === "woven-tote" ? "WT" : product.id === "ceramic-cup" ? "CC" : "LS"}</span><span><strong>${escapeHtml(product.name)}</strong><small>${escapeHtml(product.detail)}</small></span><b>${formatNaira(product.price)}</b></button>`).join("")}</section><aside class="shop-cart"><div class="shop-cart-head"><span class="shop-cart-icon">${icon("inbox")}</span><span><strong>Your order</strong><small>Demo cart · 1 item</small></span></div><div class="cart-line"><span>${escapeHtml(selected.name)}</span><strong>${formatNaira(selected.price)}</strong></div><div class="cart-line muted"><span>Delivery</span><span>Included</span></div><div class="shop-total"><span>Order total</span><strong>${formatNaira(selected.price)}</strong></div><div class="shop-pay-choice">${tokenIcon("NGN")}<span><strong>Bank transfer</strong><small>Simulated option</small></span></div><div class="shop-pay-choice chosen">${tokenIcon("SOL")}<span><strong>Pay with crypto</strong><small>Powered by NairaBridge</small></span></div><button class="primary-button shop-pay-button full-width" data-action="shop-pay" ${state.paymentLoading ? "disabled" : ""}>${buttonLabel}</button>${state.paymentError ? `<div class="form-error" role="alert">${escapeHtml(state.paymentError)}</div>` : ""}<div class="demo-disclosure">${icon("pulse")} Demo order only. No funds move.</div></aside></div></section>`, { compact: true });
 }
 
 function renderRateBreakdown(quote, method, expiresAt) {
@@ -533,7 +545,7 @@ function renderCheckout() {
         ${state.paymentResult ? `<div class="payment-result" role="status"><span class="result-icon">${icon("check")}</span><div><strong>${escapeHtml(state.paymentResult.message)}</strong><small>${escapeHtml(state.paymentResult.settlement)}</small></div></div>` : ""}
         <p class="payment-disclaimer">${quote.environment === "demo" ? "Demo checkout — no real funds are transferred." : "Your wallet sends the payment. NairaBridge checks the recipient, token, amount and finalized Solana transaction."}</p>
       </section>
-      <aside class="checkout-side"><div class="receipt-card"><div class="receipt-head"><span>${escapeHtml(quote.merchant.name)}</span><span>${new Date(quote.createdAt).toLocaleDateString("en-NG", { day: "2-digit", month: "short" })}</span></div><div class="receipt-description"><span>${escapeHtml(quote.merchant.description)}</span><strong>${formatNaira(quote.amountNgn)}</strong></div><div class="receipt-rule"></div><div class="receipt-total"><span>Invoice price</span><strong>${formatNaira(quote.amountNgn)}</strong></div><div class="receipt-source">${icon("pulse")} Price checked ${timeAgo(quote.snapshot.fetchedAt)}</div></div><div class="activity-card"><div class="mini-label">Payment safety</div>${quote.activity.map((item) => `<div class="activity-item"><span class="activity-dot"></span><span><strong>${escapeHtml(item.label)}</strong><small>${escapeHtml(item.detail)}</small></span></div>`).join("")}</div><div class="settlement-note"><span class="token-icon token-sol">S</span><div><strong>Powered by Solana</strong><small>Your invoice is priced in naira; the customer pays in crypto. Solana checks the payment details.</small></div></div></aside>
+      <aside class="checkout-side"><div class="receipt-card"><div class="receipt-head"><span>${escapeHtml(quote.merchant.name)}</span><span>${new Date(quote.createdAt).toLocaleDateString("en-NG", { day: "2-digit", month: "short" })}</span></div><div class="receipt-description"><span>${escapeHtml(quote.merchant.description)}</span><strong>${formatNaira(quote.amountNgn)}</strong></div><div class="receipt-rule"></div><div class="receipt-total"><span>Invoice price</span><strong>${formatNaira(quote.amountNgn)}</strong></div><div class="receipt-source">${icon("pulse")} Price checked ${timeAgo(quote.snapshot.fetchedAt)}</div></div><div class="activity-card"><div class="mini-label">Payment safety</div>${quote.activity.map((item) => `<div class="activity-item"><span class="activity-dot"></span><span><strong>${escapeHtml(item.label)}</strong><small>${escapeHtml(item.detail)}</small></span></div>`).join("")}</div><div class="settlement-note">${tokenIcon("SOL")}<div><strong>Powered by Solana</strong><small>Your invoice is priced in naira; the customer pays in crypto. Solana checks the payment details.</small></div></div></aside>
     </div>
   </section>`, { compact: true });
 }
@@ -581,9 +593,8 @@ function renderReceipt(intent) {
 }
 
 function renderPaymentMethod(method, selectedId) {
-  const iconText = method.asset === "USDT" ? "₮" : method.asset === "USDC" ? "$" : method.asset === "SOL" ? "S" : "₦";
   const disabled = !method.available;
-  return `<button class="payment-option ${method.id === selectedId ? "selected" : ""} ${disabled ? "disabled" : ""}" data-action="choose-method" data-method="${method.id}" role="radio" aria-checked="${method.id === selectedId}" ${disabled ? "disabled" : ""}><span class="radio-mark"></span><span class="token-icon token-${method.asset ? method.asset.toLowerCase() : "bank"}">${iconText}</span><span class="payment-label"><strong>${escapeHtml(method.label)}</strong><small>${disabled ? "Unavailable for this quote" : method.type === "bank" ? "Simulated option" : `${escapeHtml(method.note || "Quote protected")} · ${method.quoteValiditySeconds}s`}</small></span><span class="payment-amount">${method.available ? escapeHtml(method.displayAmount) : "Unavailable"}</span></button>`;
+  return `<button class="payment-option ${method.id === selectedId ? "selected" : ""} ${disabled ? "disabled" : ""}" data-action="choose-method" data-method="${method.id}" role="radio" aria-checked="${method.id === selectedId}" ${disabled ? "disabled" : ""}><span class="radio-mark"></span>${tokenIcon(method.asset)}<span class="payment-label"><strong>${escapeHtml(method.label)}</strong><small>${disabled ? "Unavailable for this quote" : method.type === "bank" ? "Simulated option" : `${escapeHtml(method.note || "Quote protected")} · ${method.quoteValiditySeconds}s`}</small></span><span class="payment-amount">${method.available ? escapeHtml(method.displayAmount) : "Unavailable"}</span></button>`;
 }
 
 function remainingSeconds(expiresAt) {
@@ -626,7 +637,9 @@ async function loadAuthStatus() {
     state.authConfigured = false;
   } finally {
     state.authLoading = false;
-    if (state.view === "auth") render();
+    const routePath = window.location.pathname.replace(/\/+$/, "") || "/";
+    if (state.authenticated && state.view === "auth" && ["/invoices", "/invoices/new"].includes(routePath)) routeFromLocation();
+    else if (state.view === "auth") render();
   }
 }
 
@@ -939,7 +952,12 @@ async function loadInbox() {
   }
 }
 
-async function openSharedInvoice(token) {
+async function openSharedInvoice(token, { syncLocation = true } = {}) {
+  if (syncLocation) {
+    const nextPath = `/?invoice=${encodeURIComponent(token)}`;
+    const currentPath = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (currentPath !== nextPath) window.history.pushState({}, "", nextPath);
+  }
   state.paymentError = "";
   state.paymentIntent = null;
   state.paymentAttemptId = "";
@@ -1173,7 +1191,7 @@ async function copyValue(value) {
   setTimeout(() => { state.copyNotice = ""; render(); }, 1600);
 }
 
-function goHome() {
+function goHome({ scroll = true } = {}) {
   state.view = "home";
   state.quote = null;
   state.paymentResult = null;
@@ -1190,10 +1208,10 @@ function goHome() {
   state.shareToken = "";
   state.quoteExpired = false;
   render();
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  if (scroll) window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
-function openDemoHub(tab = state.demoHubTab) {
+function openDemoHub(tab = state.demoHubTab, { scroll = true, renderView = true } = {}) {
   state.demoHubTab = demoHubCopy[tab] ? tab : "invoice";
   state.view = "demo-hub";
   state.quote = null;
@@ -1210,8 +1228,59 @@ function openDemoHub(tab = state.demoHubTab) {
   state.paymentAttemptId = "";
   state.shareToken = "";
   state.quoteExpired = false;
+  if (renderView) render();
+  if (scroll) window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function openShopDemo({ scroll = true } = {}) {
+  openDemoHub("shop", { scroll: false, renderView: false });
+  state.view = "shop";
+  state.paymentError = "";
   render();
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  if (scroll) window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function navigateTo(path, { replace = false } = {}) {
+  const next = new URL(path, window.location.origin);
+  const nextPath = `${next.pathname}${next.search}${next.hash}`;
+  const currentPath = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  if (nextPath !== currentPath) window.history[replace ? "replaceState" : "pushState"]({}, "", nextPath);
+  routeFromLocation();
+}
+
+function scrollToSection(id) {
+  setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 40);
+}
+
+function routeFromLocation() {
+  const url = new URL(window.location.href);
+  const sharedToken = url.searchParams.get("invoice");
+  if (sharedToken) return openSharedInvoice(sharedToken, { syncLocation: false });
+
+  if (url.searchParams.get("shop") === "demo") {
+    openShopDemo({ scroll: false });
+    if (!state.demoData && !state.demoLoading) loadDemo("normal");
+    return;
+  }
+
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+  if (path === "/demo" || path === "/demo/invoice") return openDemoHub("invoice");
+  if (path === "/demo/shop") return openShopDemo();
+  if (path === "/demo/protection") return openDemoHub("protection");
+  if (path === "/invoices/new") return requestMerchant("create");
+  if (path === "/merchant/login") {
+    state.pendingMerchantAction = "";
+    state.view = "auth";
+    state.authError = "";
+    render();
+    return;
+  }
+  if (path === "/invoices") return requestMerchant("invoices");
+
+  goHome({ scroll: false });
+  if (url.hash === "#how-it-works") scrollToSection("how");
+  else if (url.hash === "#demo") scrollToSection("demo");
+  if (!state.demoData && !state.demoLoading) loadDemo("normal");
 }
 
 document.addEventListener("submit", (event) => {
@@ -1233,22 +1302,36 @@ document.addEventListener("click", (event) => {
   const target = event.target.closest("[data-action]");
   if (!target || target.disabled) return;
   const action = target.dataset.action;
-  if (action === "home") goHome();
-  if (action === "create-invoice") requestMerchant("create");
-  if (action === "merchant-login") requestMerchant("create");
-  if (action === "back-invoice") { if (state.quote?.scenario) { openDemoHub(); return; } state.view = state.shopMode ? "shop" : state.customerMode ? "home" : state.invoiceMeta ? "invoice-created" : "invoice"; state.invoice = state.quote?.merchant ? { businessName: state.quote.merchant.name, customerName: state.quote.merchant.customer, customerEmail: state.invoiceMeta?.customerEmail || "", description: state.quote.merchant.description, amountNgn: state.quote.amountNgn } : state.invoice; render(); }
-  if (action === "demo-hub") openDemoHub(target.dataset.tab || state.demoHubTab);
-  if (action === "how") { if (state.view !== "home") { state.view = "home"; render(); } setTimeout(() => $("#how")?.scrollIntoView({ behavior: "smooth", block: "start" }), 40); }
-  if (action === "demo") { if (state.view !== "home") { state.view = "home"; render(); } setTimeout(() => $("#demo")?.scrollIntoView({ behavior: "smooth", block: "start" }), 40); }
-  if (action === "demo-hub-tab") { state.demoHubTab = target.dataset.tab || "invoice"; render(); }
-  if (action === "invoices") requestMerchant("invoices");
-  if (action === "inbox" || action === "refresh-inbox") loadInbox();
+  if (action === "home") navigateTo("/");
+  if (action === "create-invoice") navigateTo("/invoices/new");
+  if (action === "merchant-login") navigateTo("/merchant/login");
+  if (action === "back-invoice") {
+    if (state.quote?.scenario) { navigateTo("/demo/protection"); return; }
+    if (state.shopMode) { navigateTo("/demo/shop"); return; }
+    if (state.customerMode) { navigateTo("/"); return; }
+    state.view = state.invoiceMeta ? "invoice-created" : "invoice";
+    state.invoice = state.quote?.merchant ? { businessName: state.quote.merchant.name, customerName: state.quote.merchant.customer, customerEmail: state.invoiceMeta?.customerEmail || "", description: state.quote.merchant.description, amountNgn: state.quote.amountNgn } : state.invoice;
+    navigateTo("/invoices/new");
+  }
+  if (action === "demo-hub") {
+    const tab = target.dataset.tab;
+    navigateTo(tab === "shop" ? "/demo/shop" : tab === "protection" ? "/demo/protection" : "/demo");
+  }
+  if (action === "how") navigateTo("/#how-it-works");
+  if (action === "demo" || action === "demo-scenarios") navigateTo("/#demo");
+  if (action === "demo-hub-tab") {
+    const tab = target.dataset.tab || "invoice";
+    navigateTo(tab === "shop" ? "/demo/shop" : tab === "protection" ? "/demo/protection" : "/demo/invoice");
+  }
+  if (action === "invoices") navigateTo("/invoices");
+  if (action === "inbox") { navigateTo("/demo/invoice"); loadInbox(); }
+  if (action === "refresh-inbox") loadInbox();
   if (action === "open-email") { state.inboxOpenId = target.dataset.id; state.inboxRead.add(target.dataset.id); render(); }
-  if (action === "shop") { state.view = "shop"; state.paymentError = ""; render(); }
+  if (action === "shop") navigateTo("/demo/shop");
   if (action === "scenario-checkout") startScenarioCheckout(target.dataset.scenario);
   if (action === "select-product") { state.shopSelection = target.dataset.product; state.shopCheckoutAttemptId = ""; state.paymentError = ""; render(); }
   if (action === "shop-pay") startShopCheckout();
-  if (action === "shop-success") { state.view = "shop"; state.shopMode = false; state.paymentIntent = null; state.paymentAttemptId = ""; state.shopCheckoutAttemptId = ""; state.quote = null; state.paymentError = ""; render(); }
+  if (action === "shop-success") navigateTo("/demo/shop");
   if (action === "refresh-quote") refreshQuote();
   if (action === "logout") logout();
   if (action === "send-invoice") sendInvoice();
@@ -1268,7 +1351,7 @@ document.addEventListener("click", (event) => {
   if (action === "open-shared") openSharedInvoice(target.dataset.token);
   if (action === "load-demo" || action === "retry-demo") loadDemo(state.demoScenario);
   if (action === "demo-tab") loadDemo(target.dataset.scenario);
-  if (action === "sample-checkout") { state.view = "shop"; render(); }
+  if (action === "sample-checkout") navigateTo("/demo/shop");
   if (action === "choose-method") { state.selectedMethod = target.dataset.method; state.paymentResult = null; state.paymentIntent = null; state.paymentAttemptId = ""; state.paymentError = ""; resetWalletPaymentState(); state.copyNotice = ""; state.quoteExpired = false; render(); }
   if (action === "wallet-network-confirm") { state.walletNetworkConfirmed = target.checked; state.walletError = ""; render(); }
   if (action === "pay") pay();
@@ -1278,11 +1361,8 @@ document.addEventListener("click", (event) => {
   if (action === "copy") copyValue(target.dataset.copy || "");
 });
 
-render();
-const initialParams = new URLSearchParams(window.location.search);
-const sharedToken = initialParams.get("invoice");
-if (sharedToken) openSharedInvoice(sharedToken);
-else if (initialParams.get("shop") === "demo") { state.view = "shop"; render(); loadDemo("normal"); }
-else loadDemo("normal");
+window.addEventListener("popstate", routeFromLocation);
+window.addEventListener("hashchange", routeFromLocation);
+routeFromLocation();
 loadAuthStatus();
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { updateQuoteClock(); pollPaymentStatus(true); } });
