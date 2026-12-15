@@ -1,151 +1,176 @@
 # NairaBridge
 
-> **Price in naira. Get paid in crypto. Protect your profit margins.**
+## Price in naira. Get paid in crypto. Protect your profit margins.
 
-NairaBridge is an intelligent invoicing solution for Nigerian freelancers, Web3 workers, remote workers, and small business owners. It helps them accept payments from more clients who prefer crypto without giving up the naira value they priced. CoinGecko market intelligence informs which payment options stay open and how long each quote remains valid, helping reduce exposure to unfavorable exchange-rate movements during checkout. A customer can choose a naira bank transfer, USDT on Solana, USDC on Solana, or SOL.
+NairaBridge is an intelligent invoicing and payment checkout for Nigerian freelancers, Web3 workers, remote workers, and small businesses. Merchants keep the price they set in naira while customers can pay with crypto on Solana or with a labelled demo bank-transfer option.
 
-## Why it exists
+The product is built around two practical benefits:
 
-Freelancers often price work in naira but receive crypto at a changing market rate. A client who prefers cryptocurrency should be an opportunity to grow the business, not a reason to turn away work or accept unnecessary margin pressure. Even a stablecoin payment can lose naira value when exchange rates move between invoicing and payment. NairaBridge keeps the source price in NGN, refreshes CoinGecko market evidence, and lets an AI risk agent adapt payment availability and quote windows. Deterministic server code owns the arithmetic and verification rules, so Smart Payment Protection helps reduce checkout exposure without promising a fixed outcome after payment.
+- **Reach more clients** who prefer to pay with crypto.
+- **Protect your profit margins** when exchange rates move between invoicing and payment.
 
-The product includes a genuine Solana Devnet SOL payment verified against the merchant address, automatically confirmed, and persisted as a paid receipt. See the [redacted Devnet receipt](docs/evidence/2026-12-14-devnet/paid-invoice-receipt-devnet.png), [Explorer reference](docs/evidence/2026-12-14-devnet/solana-devnet-explorer-reference.png), and [exact payment evidence](docs/evidence/2026-12-14-devnet/payment-evidence.json).
+### Public links
+
+- **Live app:** <https://nairabridge.penipex.com>
+- **GitHub repository:** <https://github.com/milinames/NairaBridge>
+- **Demo hub:** <https://nairabridge.penipex.com/demo>
+- **Invoice demo:** <https://nairabridge.penipex.com/demo/invoice>
+- **Smart Payment Protection:** <https://nairabridge.penipex.com/demo/protection>
+- **Shop demo:** <https://nairabridge.penipex.com/demo/shop>
+- **Final demo video:** <https://youtu.be/vVBgNSD-wEQ>
+
+The video is linked for review and is not committed to this repository.
+
+## Why Smart Payment Protection matters
+
+Suppose a merchant prices an invoice at **₦150,000** when the reference rate is **₦1,500 per $1**. That is a **$100** quote. If the rate moves to **₦1,400 per $1** before the customer pays, the original $100 would settle to **₦140,000**—a **₦10,000 shortfall**. A refreshed quote would be approximately **$107.14** at the new rate.
+
+This is an **illustrative example, not a live CoinGecko quote**. NairaBridge keeps the source price in NGN, refreshes market evidence at checkout, and shows the customer the current crypto amount, rate, timestamp, fee disclosure, and quote countdown. The application reduces avoidable exposure; it does not promise a fixed naira outcome after settlement.
+
+## Consumer payment journey
+
+1. A merchant creates an invoice in naira.
+2. NairaBridge stores the NGN amount and requests market evidence for the available crypto methods.
+3. Smart Payment Protection evaluates market conditions and can keep, pause, or prefer a payment method. Normal conditions use live data; unstable-market examples are explicitly labelled simulations.
+4. The customer opens the shared checkout from the invoice email, reviews the naira total and crypto equivalent, and selects a payment method.
+5. The customer receives a quote with a method-specific validity window. The server owns the arithmetic and expiry checks.
+6. Genuine Solana payments use a unique reference and are verified against the configured merchant address, token mint, amount, finality, and invoice. Demo payments use a separate local simulation and cannot mark a genuine invoice paid.
+7. The merchant sees the resulting status and receipt in the persisted invoice view.
+
+## Smart Payment Protection
+
+Smart Payment Protection is the product differentiator. It combines live CoinGecko market context with a structured AI assessment while keeping all settlement-critical logic deterministic:
+
+- The server calculates crypto amounts from the NGN amount and the selected NGN rate.
+- The AI agent assesses structured market conditions and returns supported availability, a preferred method, a short explanation, and a quote-validity window.
+- The server validates the AI response, bounds the validity window, and enforces the selected method's expiry again when the customer creates a payment intent.
+- If market data or the configured AI assessment is unavailable, the application fails closed for market-driven crypto quotes instead of fabricating a live rate.
+- The UI exposes the activity trail in plain language: market checked, payment choices reviewed, and any paused method.
+
+The demo hub includes three paths:
+
+- **Normal market** — live market data with the normal payment choices.
+- **Unstable market** — an explicitly synthetic condition that pauses SOL and continues with a stablecoin.
+- **Stablecoin instability** — an explicitly synthetic condition that pauses USDT and continues with USDC.
+
+## Evidence: real Solana Devnet payment
+
+The repository includes a genuine Solana Devnet SOL payment record for invoice `NB-20261214-6E9411F1`:
+
+- [Official Solana Explorer transaction](https://explorer.solana.com/tx/4Grygh4FhJQnrbZMe5wPw2QNVFGYuD5NF2eDMAMAMe7JyVuft8feAEosnTvHRPnLmckSGmfgHoFM5yiqv9egBPru?cluster=devnet)
+- [Redacted paid-invoice receipt](docs/evidence/2026-12-14-devnet/paid-invoice-receipt-devnet.png)
+- [Payment evidence JSON](docs/evidence/2026-12-14-devnet/payment-evidence.json)
+- [Evidence notes and Explorer reference](docs/evidence/2026-12-14-devnet/README.md)
+
+The receipt and evidence JSON are the public repository artifacts. Customer information is redacted. The Explorer link is the authoritative public chain record; the local Explorer-reference image is retained as a supporting visual artifact.
+
+## Evidence screenshots
+
+These are four public-safe screenshots covering the product journey. The email image is a crop of a genuine received NairaBridge invoice email with personal headers and names omitted.
+
+![NairaBridge homepage](docs/screenshots/homepage.png)
+
+![Genuine invoice email body with private header information omitted](docs/screenshots/email-invoice-public.png)
+
+![Checkout and Smart Payment Protection demo](docs/screenshots/invoice-demo-desktop.png)
+
+![Genuine paid Solana Devnet receipt](docs/evidence/2026-12-14-devnet/paid-invoice-receipt-devnet.png)
+
+## How CoinGecko API Is Used
+
+CoinGecko is core market infrastructure for Smart Payment Protection. NairaBridge uses the CoinGecko API for live market evidence and attributes that data in the product UI. It does not claim a commercial CoinGecko partnership.
+
+The server requests these exact endpoints:
+
+| Endpoint | Parameters | Data used |
+| --- | --- | --- |
+| `/simple/price` | `ids=solana,tether,usd-coin`, `vs_currencies=usd,ngn`, `include_24hr_change=true` | Current USD and NGN prices for SOL, USDT, and USDC, plus 24-hour movement. |
+| `/coins/markets` | `vs_currency=usd`, `ids=solana,tether,usd-coin`, `price_change_percentage=24h` | Market metadata including market cap, total volume, last-updated time, and 24-hour change. |
+| `/coins/solana/market_chart` | `vs_currency=usd`, `days=1`, `interval=hourly` | Hourly SOL history used to calculate a compact 24-hour volatility signal. |
+
+The compact market snapshot also derives stablecoin deviation from the USD reference and records freshness timestamps. CoinGecko volume is displayed as market-activity context, not as guaranteed executable liquidity.
+
+The deterministic quote calculation is `amountNgn / asset.ngn`, rounded to the asset's display precision. The AI agent does **not** calculate token amounts, validate payment amounts, or verify transactions. It only assesses the structured market snapshot and recommends availability, preference, explanation, and a bounded validity window.
+
+The sponsor-removal behavior is intentionally fail-closed: disabling the CoinGecko credential or making the market request unavailable does not substitute another market-data provider or present a fabricated current quote. The app reports the unavailable market-driven path and preserves the data attribution boundary.
+
+## How Solana Is Used
+
+Solana is the settlement rail for genuine crypto payment intents, not a decorative wallet connection:
+
+- `PAYMENT_ENV=demo` uses an explicit local simulation; `devnet` and `mainnet` use real Solana RPC verification paths.
+- Each genuine crypto intent creates a unique base58 reference and a Solana Pay transfer URL. The QR is generated locally from that URL.
+- Native SOL transfers are matched through parsed system-transfer instructions.
+- SPL payments are checked against the allowlisted token mint, merchant token account, recipient ownership, and positive token balance delta.
+- Verification requires a finalized transaction with no RPC-reported error, the expected recipient, the expected asset, and the expected amount.
+- Reference matching is preferred. Ordinary-transfer fallback is accepted only when recipient, token, amount, finality, and invoice uniqueness agree; ambiguous transfers remain pending for review.
+- A backend monitor checks persisted outstanding genuine intents every 15 seconds and resumes after restart. Duplicate signatures are protected by a durable unique index.
+- NairaBridge never stores private keys or takes custody. Wallet handoff, QR, Solana Pay, address, and manual-transfer paths are supported; any conversion after receiving SOL is outside this MVP.
+
+The Solana sponsor-removal test is also explicit: without a configured merchant receiving address, genuine payment requests are unavailable and no actionable recipient is invented. The demo still works only through its clearly labelled local simulation.
 
 ## Run locally
 
-1. Use Node.js 20 or later.
-2. Ensure the host has the `sqlite3` command-line binary and a writable persistent directory. The MVP uses SQLite directly and creates `data/nairabridge.sqlite` on first start.
-3. Keep the supplied `ai-models.local.yaml` in the project root for local model selection. It is ignored by Git because it may contain local model configuration and credentials.
-4. Populate `.env` locally. Start from `.env.example` and set the CoinGecko key, tier, payment environment, public Solana merchant receiving address, Gemini credential, and a private `NAIRABRIDGE_ADMIN_PASSWORD` for merchant-only screens. Never commit `.env`.
-5. Start the server:
+Requirements: Node.js 20 or later, the `sqlite3` command-line binary, and a writable persistent directory.
 
 ```bash
 npm install
+cp .env.example .env
 npm start
 ```
 
-Open <http://localhost:4173>. For a safe judge walkthrough, use `PAYMENT_ENV=demo`; it never submits a transaction.
+Open <http://localhost:4173>. For a safe judge walkthrough use `PAYMENT_ENV=demo`; the demo never submits a blockchain transaction.
 
-`SOLANA_RPC_URL` defaults to the public Solana mainnet-beta RPC. Use a production RPC provider with documented limits and monitoring before deployment; the public endpoint is suitable for this hackathon MVP only.
+The tracked [.env.example](.env.example) contains placeholders only. Set local values for the CoinGecko credential/tier, `PAYMENT_ENV`, a private `NAIRABRIDGE_ADMIN_PASSWORD`, `PUBLIC_BASE_URL`, Gemini configuration, and—only for genuine Solana testing—the network, RPC URL, merchant address, and allowlisted mints. Optional Resend delivery uses `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, and `EMAIL_FROM`. Never commit `.env`, local model configuration, API keys, wallet keys, or customer records.
 
-## Judge demo
+The local `ai-models.local.yaml` file is ignored by Git and is used for local model selection. The server prefers the configured Gemini Flash-Lite model and can fall back to the configured Gemini fallback; OpenAI entries are not called by this application.
 
-- Select **Try the Demo** from the homepage or navigation. The central demo hub has three compact tabs: **Invoice payment** opens the prepared invoice, simulated inbox, shared checkout and receipt; **Online shop** opens Kora Market and its order confirmation; **Smart Payment Protection** opens the three interactive market scenarios.
-- Direct demo routes remain available: **Shop demo** still opens the storefront, and shared invoice links still open the customer checkout directly.
-- In the shared checkout, compare the live CoinGecko-derived crypto amounts and the AI-selected availability/quote windows. The demo badge and disclosure make the simulation explicit.
-- The customer checkout shows the exact quote used for settlement: naira order total, selected crypto amount, CoinGecko NGN rate, market timestamp, fee disclosure, and a `MM:SS` rate lock. Switching USDT, USDC, or SOL updates this panel from the same quote; sample fallback data is labelled and never presented as live.
-- Choose a crypto method to see the same payment details and verification path used by a live invoice, then choose **Simulate customer payment**. The public demo uses a non-actionable placeholder recipient; the receipt, paid invoice status, and persistent merchant record update without a blockchain transaction.
-- For a genuine environment, **Check for payment** performs read-only finalized RPC checks. It looks for the unique reference first, then safely evaluates ordinary transfers received by the merchant address. A signature alone is never treated as proof of ownership; recipient, mint, amount, finality, and invoice matching are checked.
-- No test step sends money. The demo checkout only marks a demo invoice paid through its explicitly labelled simulation endpoint.
-- The normal agent demo uses live CoinGecko data. **Unstable market** and **Stablecoin instability** are synthetic conditions and are labelled as simulations.
-- Smart Payment Protection now has three interactive paths: **Normal market** opens a live CoinGecko quote with SOL preselected; **Unstable market** pauses SOL and continues with a stablecoin; **Stablecoin instability** pauses USDT and continues with USDC. Each path enters the shared demo checkout, quote breakdown, countdown, simulated payment, and receipt.
-- The checkout uses plain customer language: `Complete your payment`, `Payment safety`, and `Powered by Solana`. Detailed payment-safety activity remains visible beside the payment choices without making the customer operate an AI agent.
+## Tech stack
 
-## Screenshots
+- Node.js 20+ with an ESM HTTP server.
+- Vanilla browser JavaScript and CSS with self-hosted Geist fonts.
+- SQLite persistence with a CLI-backed storage layer.
+- CoinGecko market data, Gemini structured assessment, optional Resend email delivery, and Solana JSON-RPC/Solana Pay payment flows.
+- Local QR generation through the `qrcode` package.
 
-![Desktop invoice and demo checkout](docs/screenshots/invoice-demo-desktop.png)
+## Technical boundaries
 
-![Mobile merchant invoice list](docs/screenshots/invoices-mobile.png)
+### Invoice, email, and storage
 
-![Desktop crypto checkout](docs/screenshots/checkout-desktop.png)
+Creating an invoice persists the merchant, customer, description, NGN amount, unique invoice number, share token, quote snapshot, AI decision, payment-method expiry, email state, and event history in SQLite. Invoice sends are idempotent and concurrent sends are guarded. Resend requires an explicit action. A provider acceptance timestamp is not represented as confirmed inbox delivery.
 
-![Mobile crypto checkout](docs/screenshots/checkout-mobile.png)
-
-## AI provider selection and fallback
-
-The server prefers the configured Gemini Flash-Lite model (`gemini-3.1-flash-lite-preview`) and falls back to `gemini-3.5-flash-lite`. A model is used only for structured payment-risk assessment; it does not calculate token amounts, validate quotes, or verify transactions. The server caches assessments by market fingerprint and logs provider/model success or failure without logging credentials.
-
-If every configured model fails, the app returns an explicit unavailable assessment and pauses market-driven crypto quotes. OpenAI entries from the supplied local configuration are not called, so no paid OpenAI API is introduced.
-
-## How Solana is used
-
-- Mainnet USDC and USDT mint addresses are allowlisted in server configuration.
-- `PAYMENT_ENV` separates `demo`, `devnet`, and `mainnet`: demo uses an explicit local simulation, devnet verifies test assets, and mainnet creates production payment requests and monitors finalized transactions.
-- Each crypto intent creates a unique base58 reference and a Solana Pay transfer URL. The QR is generated locally from that URL.
-- Native SOL transfers are matched by system transfer instructions. SPL token payments are matched by the allowlisted mint and positive token-account balance delta owned by the merchant.
-- Verification requires a finalized transaction with no RPC-reported error.
-- A single backend monitor checks persisted outstanding genuine intents every 15 seconds, one intent per cycle, and resumes them after restart. Browser checkout polling remains a prompt status update, not the only detection path.
-- Reference matching is preferred; ordinary transfers can be fallback-matched only when recipient, token, amount, finality, and invoice uniqueness agree. Ambiguous transfers are held for review instead of being assigned automatically.
-- Underpayments, late payments, duplicate signatures, and ambiguous transfers are surfaced as non-confirmed states. Duplicate signatures remain protected after restart by a durable unique index.
-- NairaBridge never handles private keys or custody. Genuine crypto checkout offers a direct browser-wallet handoff for native SOL when a compatible provider such as Phantom is available, using the persisted intent's amount, recipient, network, and reference; QR, Solana Pay request, address, and manual transfer remain available as the fallback. Bank transfer remains a labelled demonstration option. Any actual conversion after receiving SOL is outside this MVP.
-
-## Invoice lifecycle and storage
-
-Creating an invoice stores the merchant, customer, description, NGN amount, unique invoice number, share token, quote snapshot, AI decision, per-payment-method expiry, email acceptance state, and timestamped history in SQLite. **Send invoice** is guarded against duplicate and concurrent requests. Resend is called only when `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, and `EMAIL_FROM` are configured, and a successful response must include a provider message ID. The UI reports provider acceptance separately from confirmed inbox delivery, records the acceptance timestamp, and offers a deliberate **Resend invoice** action with confirmation. Failed attempts leave the shareable link available and can be retried safely. The customer can refresh an expired shared quote; the selected payment method's expiry is enforced again on the server.
-
-The customer opens the same shared checkout, creates a persisted payment intent, and receives a receipt only after the appropriate verification path. Demo payment can update only demo invoices. Devnet/mainnet invoices cannot be marked paid by the simulation endpoint. The merchant **Invoices** view reads from SQLite, so status survives application restarts. Checkout and payment-intent requests carry durable idempotency keys, so rapid clicks and retried network requests reuse the same invoice or intent.
-
-The deployment host must keep the SQLite file on persistent writable disk. Set `NAIRABRIDGE_DB_PATH` when the platform does not preserve the project `data/` directory. SQLite runs in WAL mode with a per-connection busy timeout, short queued writes, and bounded lock retries. This is intentionally a small single-process store, not an accounting system or separate payment gateway.
-
-For demo quotes, the displayed method validity and enforced expiry are both at least five minutes so the judge journey has time to complete. Live quote validity remains the AI-selected method window. The overall quote and the selected method expiry are checked independently; an expired method cannot create a payment intent.
-
-### Merchant access and demo boundaries
-
-`NAIRABRIDGE_ADMIN_PASSWORD` enables the lightweight HttpOnly merchant session used for invoice creation, sending, and the private invoice list. It is required in deployment and must never be committed. Homepage content, the simulated inbox, the sample shop, shared invoice links, payment intent creation, and demo simulation remain public. Public demo endpoints only create clearly marked demo records; they do not expose the private merchant list or genuine customer records. Authenticated merchant invoice APIs exclude demo rows, and the simulation endpoint rejects genuine intents on the server.
-
-The demo shop is always demo-only, even when the server is configured for devnet or mainnet. Demo payment intents use a non-actionable placeholder recipient and do not generate a mainnet Solana Pay request or QR code. Devnet and mainnet intents use the configured receiving address, unique references, and the existing deterministic verification engine.
+The merchant invoice view is authenticated with the lightweight HttpOnly session enabled by `NAIRABRIDGE_ADMIN_PASSWORD`. Public demo endpoints create clearly marked demo records and do not expose the private merchant list or genuine customer records. The SQLite file must live on persistent writable storage in deployment; set `NAIRABRIDGE_DB_PATH` when the host does not preserve `data/`.
 
 ### Payment environments
 
-| Environment | Configuration | Behavior |
-| --- | --- | --- |
-| Demo | `PAYMENT_ENV=demo` | Fully interactive local inbox, checkout, receipt, and paid status; no chain or bank transaction. |
-| Devnet | `PAYMENT_ENV=devnet`, `SOLANA_NETWORK=devnet`, a devnet merchant address, and test assets | Real finalized RPC verification. The default devnet USDC mint is configured; set `SOLANA_USDT_MINT` to enable a chosen devnet USDT mint. |
-| Mainnet | `PAYMENT_ENV=mainnet`, `SOLANA_NETWORK=mainnet-beta`, production RPC, merchant address and allowlisted mints | Real Solana Pay requests and finalized monitoring. No mainnet payment was initiated during verification. |
+| Environment | Behavior |
+| --- | --- |
+| Demo | Local inbox, checkout, receipt, and paid status; no chain or bank transaction. |
+| Devnet | Real finalized RPC verification against a devnet merchant address and test assets. |
+| Mainnet | Real Solana Pay requests and finalized monitoring using production RPC, merchant address, and allowlisted mints. No mainnet payment is initiated by this repository's demo. |
 
-Devnet success testing additionally needs a funded devnet payer wallet and test SOL/SPL tokens. NairaBridge does not store signing keys or submit transfers; those assets must be supplied by an operator or wallet during a manual test.
+NairaBridge does not store signing keys or submit transfers. A funded devnet payer wallet and test assets are required for a new manual Devnet transfer.
 
-## How CoinGecko is used
+## Verification
 
-CoinGecko is core to Smart Payment Protection: the server requests live USD/NGN prices for SOL, USDT, and USDC, 24-hour changes, market metadata, and hourly SOL history. Those signals inform which payment options remain available and how long their quotes stay valid, helping businesses reduce exposure to unfavorable market movements during checkout. The AI agent receives only the compact market snapshot, not customer names, emails, wallet credentials, or payment references. CoinGecko volume is displayed as market activity context, never as guaranteed executable liquidity. CoinGecko attribution is shown in the product UI.
+The repository's current verification includes:
 
-## Consumer Apps track fit
+- `npm run check` for the server, storage module, and browser module.
+- Demo invoice, shared checkout, simulated payment, receipt, and merchant `Paid` status journeys.
+- Public shop and Smart Payment Protection scenario journeys.
+- Authenticated merchant boundaries and demo-row separation.
+- Idempotent invoice and payment-intent requests under concurrency.
+- SQLite persistence across restart, bounded busy-timeout/retry behavior, and consumer-safe error messages.
+- CoinGecko quote arithmetic, attribution, freshness display, and AI assessment fallback behavior.
+- Solana Pay request construction, read-only status checks, finalized-transfer verification rules, duplicate-signature protection, and Devnet evidence capture.
+- Playwright inspection at desktop and mobile viewports with no horizontal overflow in the verified flows.
 
-NairaBridge is submitted as a consumer payment checkout. The Consumer Apps track describes everyday-use payment flows and asks for a simple interface that lets users act without crypto jargon; this web checkout fits that lens. The product uses CoinGecko data as a core input, uses Solana for actual payment requests and read-only verification, and retains the AI agent as the product differentiator. The new invoice-to-Solana-Pay flow and finalized-payment verification are the clearly separate features added for the hackathon period; the project remains one entry in one track.
+## Hackathon submission notes
 
-The official listing currently confirms: worldwide individual/team participation subject to regional terms; an existing project must add a clearly separate feature built from 1 Dec; one project/one track; CoinGecko data must be core; Solana use must be meaningful; and API keys must never be committed. Submission requires a working app/demo, public GitHub repository, public demo video up to three minutes, README with `.env.example`, CoinGecko and Solana sections, and two to four screenshots/GIFs. Before submission, add the live app/demo URL, public repository URL, video URL, and final screenshots to the submission form. See the [official Consumer Apps listing](https://superteam.fun/earn/listing/long-tail-consumer-apps-with-coingecko-data) for the authoritative wording and current dates.
+NairaBridge is presented as a Consumer Apps payment checkout. CoinGecko market data is a core input to Smart Payment Protection, Solana is the meaningful crypto settlement rail, and the AI agent is the product differentiator that adapts payment choices and quote conditions. The repository includes the required setup template, CoinGecko and Solana implementation documentation, public-safe screenshots, genuine Devnet evidence, and the public demo/video links above.
 
-The listing permits individual and team entries, but it does not explicitly say whether the same person may submit both a solo entry and a team entry in this track. Confirm that edge case with the organizers; do not treat a separate GitHub account as proof of team eligibility.
+No API keys, wallet private keys, `.env` files, customer email screenshots with private headers, or video files are committed.
 
-## Verification completed
+## License
 
-- `npm run check` passes for the server, SQLite store, and browser module.
-- Self-hosted Geist Sans and Geist Mono assets load from `/public/fonts`; the browser no longer depends on Google Fonts.
-- Mocked Resend requests verified that concurrent sends produce one provider request, repeat sends require the explicit resend path, successful acceptance persists the invoice `Sent` state and timestamp, and provider failures remain retryable without marking a draft sent.
-- Authenticated invoice responses exclude demo rows; demo inbox responses contain only demo rows; genuine shared checkout responses derive simulation controls from the persisted invoice quote environment.
-- Authenticated CoinGecko live quote flow returned USD/NGN prices and market history.
-- Preferred Gemini Flash-Lite returned a valid structured assessment; fallback configuration remains available for rate limits, timeouts, temporary errors, and invalid JSON.
-- Solana mainnet-beta `getEpochInfo` connectivity returned successfully.
-- A crypto payment intent was created without sending funds; its reference, Solana Pay URL, QR data URL, mint, amount, and public recipient were validated without exposing the recipient value in test output.
-- Read-only payment status verification returned `awaiting_payment` when no transaction existed.
-- Demo API journey created the simulated inbox invoice, opened its shared checkout, created a crypto payment intent, simulated payment, produced a receipt, and showed the merchant invoice as `paid`.
-- Public demo shop journey created a persisted demo order, used the shared payment engine, produced the structured receipt, and never exposed an actionable Solana request even when a merchant address was configured.
-- Merchant auth checks rejected unauthenticated invoice-list access, accepted the local test session, and allowed invoice creation/send without exposing credentials.
-- Stopping and restarting the server restored the paid invoice, confirmed payment intent, quote, and event history from SQLite.
-- Playwright inspection at 1440×900 and 390×844 found the inbox, opened email, shop checkout, receipt, quote countdown, and mobile invoice list usable, with no horizontal overflow, visible mobile actions, and no page or console errors.
-- The first shop click now immediately renders a disabled `Preparing your checkout…` state; the same flow was exercised through a demo receipt and merchant `Paid` status.
-- Ten concurrent identical shop requests produced one persisted invoice and one quote; ten concurrent identical payment-intent requests produced one persisted intent; five independent requests remained independent.
-- A temporary exclusive SQLite lock was released during a request and the bounded busy-timeout/retry path completed successfully without a lock error; validation and oversized-request failures returned redacted consumer-safe messages with no SQL, filesystem path, stack, or credential data.
-- Method expiry checks matched the displayed validity exactly (the demo methods returned 300 seconds and expired after the same interval); the quote assessment expiry remains separate.
-- A non-funded devnet check created a `cluster=devnet` request and read-only status returned `awaiting_payment`; no signer or test transfer was used.
-- Final checkout refinement verification confirmed the two-line shop CTA, deterministic CoinGecko rate arithmetic, live attribution/timestamp, method switching, countdown updates, invoice shared checkout, simulated receipt disclosure, and desktop/mobile layouts with no console errors or horizontal overflow.
-- All three interactive market scenarios were exercised end-to-end: normal/SOL, unstable/USDT with SOL paused, and stablecoin-instability/USDC with USDT paused. Sample checkouts remained labelled as sample data and no automatic SOL conversion was introduced.
-- Real-money settlement was not initiated. Successful devnet transfer verification, underpayment, late-payment, duplicate-signature, ordinary-transfer fallback, and ambiguous-transfer cases remain implementation-tested but not exercised against a funded on-chain transaction because no devnet signer/test assets were supplied.
-
-## Environment
-
-See [.env.example](.env.example) for `PAYMENT_ENV`, `PUBLIC_BASE_URL`, SQLite path, `NAIRABRIDGE_ADMIN_PASSWORD`, CoinGecko, Gemini, Solana, optional Resend, and devnet mint settings. The real `.env` and `ai-models.local.yaml` stay local and ignored by Git. The current local setup has CoinGecko, a Solana receiving address, Gemini model configuration, and Resend sender settings available. Resend acceptance is not the same as confirmed inbox delivery; the production sender test was previously accepted by Resend and manually observed in Gmail.
-
-For deployment, set `PAYMENT_ENV=mainnet`, a persistent `NAIRABRIDGE_DB_PATH`, a public `PUBLIC_BASE_URL`, a strong `NAIRABRIDGE_ADMIN_PASSWORD`, a production Solana RPC endpoint, the merchant receiving address, the CoinGecko credential, and an independently authorized Gemini credential. For genuine email delivery, set `EMAIL_PROVIDER=resend`, preserve the Resend API key, and set `EMAIL_FROM` to the verified sender address. No billing or paid service is enabled by the application.
-
-## Docker deployment preparation
-
-The included `Dockerfile` installs Node.js 20 and the SQLite CLI. `compose.yml` keeps the app bound to localhost for an existing reverse proxy and stores the database in the named `nairabridge_data` volume. Keep the production `.env` beside `compose.yml`; it is never copied into the image. Before first start, set `PAYMENT_ENV=mainnet`, `PUBLIC_BASE_URL=https://nairabridge.penipex.com`, a strong `NAIRABRIDGE_ADMIN_PASSWORD`, the production Solana and CoinGecko settings, and independently authorized AI credentials.
-
-From the deployment checkout:
-
-```bash
-docker compose up -d --build nairabridge
-curl --fail http://127.0.0.1:4173/api/status
-```
-
-For later approved updates, run `deploy/update.sh /opt/nairabridge`. It fast-forwards the checkout, rebuilds only the NairaBridge image, restarts only that service, and performs a lightweight health check. If a health check fails, the script prints the previous commit for a manual rollback; the `.env` file and named SQLite volume remain outside the image.
+This repository is a hackathon submission and does not currently declare an open-source license.
