@@ -1,10 +1,14 @@
 # NairaBridge
 
-NairaBridge is a lightweight payment-flow MVP for Nigerian freelancers and small businesses. A merchant prices an invoice in naira, then shares one checkout page where a customer can choose a naira bank transfer, USDT on Solana, USDC on Solana, or SOL.
+> **Price in naira. Get paid in crypto. Protect your profit margins.**
+
+NairaBridge is an intelligent invoicing solution for Nigerian freelancers, Web3 workers, remote workers, and small business owners. It helps them accept payments from more clients who prefer crypto without giving up the naira value they priced. CoinGecko market intelligence informs which payment options stay open and how long each quote remains valid, helping reduce exposure to unfavorable exchange-rate movements during checkout. A customer can choose a naira bank transfer, USDT on Solana, USDC on Solana, or SOL.
 
 ## Why it exists
 
-Freelancers often price work in naira but receive crypto at a changing market rate. A static crypto amount can quietly reduce the intended invoice value before payment settles. NairaBridge keeps the source price in NGN, refreshes market evidence, and lets an AI risk agent adjust quote windows while deterministic server code owns the arithmetic and verification rules.
+Freelancers often price work in naira but receive crypto at a changing market rate. A client who prefers cryptocurrency should be an opportunity to grow the business, not a reason to turn away work or accept unnecessary margin pressure. Even a stablecoin payment can lose naira value when exchange rates move between invoicing and payment. NairaBridge keeps the source price in NGN, refreshes CoinGecko market evidence, and lets an AI risk agent adapt payment availability and quote windows. Deterministic server code owns the arithmetic and verification rules, so Smart Payment Protection helps reduce checkout exposure without promising a fixed outcome after payment.
+
+The product includes a genuine Solana Devnet SOL payment verified against the merchant address, automatically confirmed, and persisted as a paid receipt. See the [redacted Devnet receipt](docs/evidence/2026-12-14-devnet/paid-invoice-receipt-devnet.png), [Explorer reference](docs/evidence/2026-12-14-devnet/solana-devnet-explorer-reference.png), and [exact payment evidence](docs/evidence/2026-12-14-devnet/payment-evidence.json).
 
 ## Run locally
 
@@ -92,7 +96,7 @@ Devnet success testing additionally needs a funded devnet payer wallet and test 
 
 ## How CoinGecko is used
 
-CoinGecko is core to the payment decision: the server requests live USD/NGN prices for SOL, USDT, and USDC, 24-hour changes, market metadata, and hourly SOL history. The AI agent receives only the compact market snapshot, not customer names, emails, wallet credentials, or payment references. CoinGecko volume is displayed as market activity context, never as guaranteed executable liquidity. CoinGecko attribution is shown in the product UI.
+CoinGecko is core to Smart Payment Protection: the server requests live USD/NGN prices for SOL, USDT, and USDC, 24-hour changes, market metadata, and hourly SOL history. Those signals inform which payment options remain available and how long their quotes stay valid, helping businesses reduce exposure to unfavorable market movements during checkout. The AI agent receives only the compact market snapshot, not customer names, emails, wallet credentials, or payment references. CoinGecko volume is displayed as market activity context, never as guaranteed executable liquidity. CoinGecko attribution is shown in the product UI.
 
 ## Consumer Apps track fit
 

@@ -41,7 +41,7 @@ function cleanValue(value = "") {
 function parseLocalModels(raw) {
   const models = [];
   let current = null;
-  const fieldPattern = /^\s*(name|provider|model|apiKey|api_key|baseUrl|base_url|capabilities)\s*:\s*(.*?)\s*$/i;
+  const fieldPattern = /^\s*(name|provider|model|baseUrl|base_url|capabilities)\s*:\s*(.*?)\s*$/i;
 
   for (const line of raw.split(/\r?\n/)) {
     const entry = line.match(/^\s*-\s*name\s*:\s*(.*?)\s*$/i);
@@ -71,7 +71,7 @@ function parseLocalModels(raw) {
       return match ? cleanValue(match[1]) : "";
     };
     const model = get("model");
-    if (model) models.push({ name: get("name") || model, provider: get("provider"), model, apiKey: get("apiKey") || get("api_key"), baseUrl: get("baseUrl") || get("base_url") });
+    if (model) models.push({ name: get("name") || model, provider: get("provider"), model, baseUrl: get("baseUrl") || get("base_url") });
   }
   return models;
 }
@@ -572,7 +572,8 @@ function modelCandidates() {
   for (const modelName of preferredNames) {
     if (!modelName || candidates.some((candidate) => candidate.model === modelName)) continue;
     const configured = localModels.find((model) => model.provider?.toLowerCase() === "gemini" && model.model === modelName);
-    const apiKey = configured?.apiKey || geminiEnvKey;
+    // Local model files identify models only. Credentials must come from the environment.
+    const apiKey = geminiEnvKey;
     if (apiKey) candidates.push({ provider: "gemini", model: modelName, apiKey });
   }
   return candidates;

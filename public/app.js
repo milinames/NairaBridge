@@ -166,7 +166,7 @@ const demoScenarioCopy = {
   "sol-volatility": {
     label: "Unstable market",
     decision: "SOL is paused for this quote.",
-    detail: "The market is moving quickly, so NairaBridge keeps your naira price protected. Continue with USDT or USDC.",
+    detail: "The market is moving quickly, so NairaBridge pauses SOL to help reduce exposure during checkout. Continue with USDT or USDC.",
     action: "Try stablecoin checkout",
   },
   "stablecoin-instability": {
@@ -250,7 +250,7 @@ function shell(content, { compact = false } = {}) {
       <div class="mobile-quick-actions" aria-label="Workspace navigation">${privateExperience ? "" : '<button data-action="demo-hub">Demo</button>'}<button data-action="invoices">Invoices</button></div>
     </header>
     <main id="main-content">${content}</main>
-    <footer class="footer"><span>NairaBridge</span><span>Pricing in naira · settlement on Solana · quotes protected by market data</span></footer>
+    <footer class="footer"><span>NairaBridge</span><span>Pricing in naira · settlement on Solana · payment options informed by market data</span></footer>
   </div>`;
 }
 
@@ -267,15 +267,15 @@ function renderHome() {
   return shell(`
     <section class="hero page-width" id="top">
       <div class="hero-copy">
-        <div class="eyebrow">Payments for the work you already price</div>
-        <h1>Price in naira.<br /><span>Get paid in crypto</span><br />with your profit margins intact.</h1>
-        <p class="hero-lede">A simple checkout for Nigerian businesses: keep your price in naira, let customers pay on Solana, and see payment safety checks along the way.</p>
+        <div class="eyebrow">Intelligent invoicing for the work you already price</div>
+        <h1>Price in naira.<br /><span>Get paid in crypto.</span><br />Protect your profit margins.</h1>
+        <p class="hero-lede">Accept crypto from more clients while protecting the naira value you priced. NairaBridge uses CoinGecko market intelligence to adapt payment options and quote conditions, helping reduce exposure to unfavorable exchange-rate movements during checkout.</p>
         <div class="hero-actions">
           <button class="primary-button" data-action="create-invoice">Create an Invoice ${icon("arrow")}</button>
           <button class="secondary-button" data-action="demo-hub">Try the Demo ${icon("arrow")}</button>
           <button class="quiet-button" data-action="how">See How It Works</button>
         </div>
-        <div class="hero-note"><span class="note-check">${icon("check")}</span> You set the naira price. The quote keeps pace with the market.</div>
+        <div class="hero-note"><span class="note-check">${icon("check")}</span> Reach more crypto-paying clients while Smart Payment Protection adapts the checkout to the market.</div>
       </div>
       <div class="hero-visual" aria-label="Illustration of a NairaBridge checkout">
         <div class="receipt-stub"><span>NAIRABRIDGE / CHECKOUT</span><span>01</span></div>
@@ -300,7 +300,7 @@ function renderHome() {
     </section>
 
     <section class="demo-section page-width" id="demo">
-      <div class="section-heading"><div><div class="eyebrow">Smart Payment Protection</div><h2>Payment choices that respond to the market.</h2></div><p>See how payment safety changes quote conditions when the market changes. Normal conditions use live CoinGecko data; the stress cases are labelled simulations.</p></div>
+      <div class="section-heading"><div><div class="eyebrow">Smart Payment Protection</div><h2>Payment choices that respond to the market.</h2></div><p>CoinGecko market intelligence informs which payment options stay open and how long each quote remains valid. Normal conditions use live data; the stress cases are labelled simulations.</p></div>
       <div class="demo-tabs" role="tablist" aria-label="Market scenarios">
         ${demoTab("normal", "Normal market", state.demoScenario === "normal")}
         ${demoTab("sol-volatility", "Unstable market", state.demoScenario === "sol-volatility")}
@@ -310,7 +310,7 @@ function renderHome() {
     </section>
 
     <section class="how-section page-width" id="how">
-      <div class="section-heading"><div><div class="eyebrow">For the person getting paid</div><h2>Keep your price. Let the rail do the work.</h2></div><p>No trading, no treasury, no wallet setup for a judge. Just a clear invoice and a payment choice that reflects the market.</p></div>
+      <div class="section-heading"><div><div class="eyebrow">For the person getting paid</div><h2>Protect your profit margin at checkout.</h2></div><p>Set the price in naira, then give customers a payment choice that reflects the market without relying on a fixed crypto amount.</p></div>
       <div class="how-grid">
         <article class="how-step"><span class="step-mark">01</span><h3>Set the price in naira</h3><p>Describe the work, name the customer if you need to, and choose the amount you want to receive.</p></article>
         <article class="how-step"><span class="step-mark">02</span><h3>Share one checkout link</h3><p>Your customer sees bank transfer, USDT, USDC and SOL in one familiar payment view.</p></article>
